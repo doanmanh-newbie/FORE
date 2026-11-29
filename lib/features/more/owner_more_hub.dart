@@ -97,21 +97,30 @@ class _OwnerMoreHubState extends State<OwnerMoreHub> {
         listenable: _prefs,
         builder: (ctx, _) => AppSheet(
           title: 'Chọn mục ghim (tối đa ${MorePrefs.maxPinned})',
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final e in widget.entries)
-              CheckboxListTile(
-                value: _prefs.isPinned(e.id),
-                title: Text(e.title),
-                onChanged: (_) async {
-                  final ok = await _prefs.togglePin(e.id);
-                  if (!ok && ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                        content: Text(
-                            'Đã ghim đủ 3 mục. Bỏ một mục để ghim mục khác.')));
-                  }
-                },
-              ),
-          ]),
+          // Danh sách dài hơn màn hình: giới hạn chiều cao và cho cuộn để
+          // không tràn (thanh sọc vàng đen); tiêu đề sheet vẫn đứng yên.
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
+            ),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final e in widget.entries)
+                  CheckboxListTile(
+                    value: _prefs.isPinned(e.id),
+                    title: Text(e.title),
+                    onChanged: (_) async {
+                      final ok = await _prefs.togglePin(e.id);
+                      if (!ok && ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                            content: Text(
+                                'Đã ghim đủ 3 mục. Bỏ một mục để ghim mục khác.')));
+                      }
+                    },
+                  ),
+              ]),
+            ),
+          ),
         ),
       ),
     );

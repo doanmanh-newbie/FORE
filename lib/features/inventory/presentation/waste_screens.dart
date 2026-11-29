@@ -263,7 +263,9 @@ class WasteOverviewScreen extends StatefulWidget {
 
 class _WasteOverviewScreenState extends State<WasteOverviewScreen> {
   late final KhoRepository _repo = context.read<KhoRepository>();
+  static const _periods = [7, 14, 21, 28];
   int _days = 7;
+  bool _byWeek = false;
   late AsyncData<WasteOverview> _data = _make()..load();
 
   AsyncData<WasteOverview> _make() => AsyncData(() {
@@ -281,7 +283,8 @@ class _WasteOverviewScreenState extends State<WasteOverviewScreen> {
   void _select(int i) {
     final old = _data;
     setState(() {
-      _days = const [7, 14, 30][i];
+      _days = _periods[i];
+      if (_days == 7) _byWeek = false;
       _data = _make()..load();
     });
     old.dispose();
@@ -301,8 +304,8 @@ class _WasteOverviewScreenState extends State<WasteOverviewScreen> {
             final spike = w.spike;
             return [
               KhoChipBar(
-                  labels: const ['7 ngày', '14 ngày', '30 ngày'],
-                  selected: const [7, 14, 30].indexOf(_days),
+                  labels: [for (final d in _periods) '$d ngày'],
+                  selected: _periods.indexOf(_days),
                   onSelected: _select),
               const SizedBox(height: 12),
               KhoCard(
@@ -326,8 +329,14 @@ class _WasteOverviewScreenState extends State<WasteOverviewScreen> {
                     icon: Icons.trending_up_rounded),
               ],
               if (w.daily.isNotEmpty && maxDay > 0) ...[
-                const KhoSectionTitle('Theo ngày'),
-                KhoCard(
+                KhoSectionTitle(
+                  _byWeek ? 'Theo tuần' : 'Theo ngày',
+                  action: _days > 7
+                      ? (_byWeek ? 'Xem theo ngày' : 'So sánh theo tuần')
+                      : null,
+                  onAction: () => setState(() => _byWeek = !_byWeek),
+                ),
+                if (_byWeek) _WeeklyWaste(overview: w) else KhoCard(
                   child: SizedBox(
                     height: 96,
                     child: Row(
@@ -387,4 +396,89 @@ class _WasteOverviewScreenState extends State<WasteOverviewScreen> {
           },
         ),
       );
+}
+
+/// So sánh hao hụt từng tuần (7 ngày một nhóm, tính từ đầu kỳ) kèm mức
+/// tăng/giảm so với tuần liền trước.
+class _WeeklyWaste extends StatelessWidget {
+  const _WeeklyWaste({required this.overview});
+
+  final WasteOverview overview;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = DateTime(
+        overview.from.year, overview.from.month, overview.from.day);
+    final end = DateTime(overview.to.year, overview.to.month, overview.to.day);
+    final weekCount = end.difference(start).inDays ~/ 7 + 1;
+    final totals = List<int>.filled(weekCount, 0);
+    for (final d in overview.daily) {
+      final day = DateTime(d.date.year, d.date.month, d.date.day);
+      final i = day.difference(start).inDays ~/ 7;
+      if (i >= 0 && i < weekCount) totals[i] += d.value;
+    }
+    final maxWeek = totals.fold<int>(0, (a, v) => v > a ? v : a);
+    return KhoCard(
+      child: Column(children: [
+        for (var i = 0; i < weekCount; i++) ...[
+          if (i > 0) const SizedBox(height: 14),
+          _WeekRow(
+            label: 'Tuần ${i + 1} · ${formatRange(start.add(Duration(days: i * 7)), _min(start.add(Duration(days: i * 7 + 6)), end))}',
+            value: totals[i],
+            fraction: maxWeek == 0 ? 0 : totals[i] / maxWeek,
+            prev: i == 0 ? null : totals[i - 1],
+          ),
+        ],
+      ]),
+    );
+  }
+
+  static DateTime _min(DateTime a, DateTime b) => a.isBefore(b) ? a : b;
+}
+
+class _WeekRow extends StatelessWidget {
+  const _WeekRow({
+    required this.label,
+    required this.value,
+    required this.fraction,
+    required this.prev,
+  });
+
+  final String label;
+  final int value;
+  final double fraction;
+  final int? prev;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = prev;
+    String? delta;
+    if (p != null) {
+      if (p == 0) {
+        delta = value == 0 ? 'Không đổi' : 'Mới phát sinh';
+      } else {
+        final pct = ((value - p) * 100 / p).round();
+        delta = pct == 0
+            ? 'Không đổi'
+            : '${pct > 0 ? 'Tăng' : 'Giảm'} ${pct.abs()}% so với tuần trước';
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      LabelValueRow(label, formatVnd(value)),
+      const SizedBox(height: 6),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: fraction == 0 ? 0.01 : fraction,
+          minHeight: 8,
+          color: AppColors.brand,
+          backgroundColor: AppColors.cardBorder,
+        ),
+      ),
+      if (delta != null) ...[
+        const SizedBox(height: 4),
+        Text(delta, style: AppTextStyles.caption),
+      ],
+    ]);
+  }
 }

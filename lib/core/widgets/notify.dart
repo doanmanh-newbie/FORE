@@ -23,7 +23,7 @@ void showNotice(
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   final (icon, color) = switch (kind) {
-    NoticeKind.success => (Icons.check_circle_rounded, const Color(0xFF5DD39B)),
+    NoticeKind.success => (Icons.check_circle_rounded, const Color(0xFF8DB8E8)),
     NoticeKind.error => (Icons.error_rounded, const Color(0xFFFF8E82)),
     NoticeKind.info => (Icons.info_rounded, const Color(0xFFBFD6F0)),
   };
