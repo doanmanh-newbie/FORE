@@ -1,0 +1,43 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "fore-f62ee",
+          "appId": "1:234432509712:android:a67b407f4aaa697e809795",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "fore-f62ee",
+          "configurations": {
+            "android": "1:234432509712:android:a67b407f4aaa697e809795",
+            "web": "1:234432509712:web:585f53013f817af1809795"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
+    "rewrites": [
+      {
+        "source": "/tai-app/**",
+        "destination": "/tai-app/index.html"
+      },
+      {
+        "source": "/chinh-sach/**",
+        "destination": "/chinh-sach/index.html"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

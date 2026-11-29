@@ -43,3 +43,7 @@ client_secret_*.json
 artifacts/
 .superpowers/
 .impeccable/
+
+# Firebase Hosting: cache deploy và service worker có khóa (giống firebase_options.dart)
+.firebase/
+web/firebase-messaging-sw.js
