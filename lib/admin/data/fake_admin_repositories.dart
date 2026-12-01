@@ -478,7 +478,13 @@ class FakeAdminConfigRepository implements AdminConfigRepository {
 
   static List<AdminConfigEntry> _defaultConfigs() => [
         AdminConfigEntry(
-          key: 'maintenance',
+          key: 'force_update',
+          value: true,
+          updatedAt: DateTime.utc(2026, 11, 20, 10, 0),
+          updatedBy: '00000000-0000-0000-0000-000000000001',
+        ),
+        AdminConfigEntry(
+          key: 'maintenance_mode',
           value: false,
           updatedAt: DateTime.utc(2026, 11, 20, 10, 0),
           updatedBy: '00000000-0000-0000-0000-000000000001',

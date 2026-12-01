@@ -198,7 +198,9 @@ class _AdminConfigScreenState extends State<AdminConfigScreen> {
   }
 
   Widget _buildContent() {
-    final maintenanceOn = _findEntry('maintenance')?.value == true;
+    final maintenanceOn = _findEntry('maintenance_mode')?.value == true;
+    final rawForceUpdate = _findEntry('force_update')?.value;
+    final forceUpdateOn = rawForceUpdate is bool ? rawForceUpdate : true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -230,19 +232,19 @@ class _AdminConfigScreenState extends State<AdminConfigScreen> {
                 child: SwitchListTile(
                   key: const Key('preset_maintenance_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Chế độ bảo trì (maintenance)'),
+                  title: const Text('Chế độ bảo trì (maintenance_mode)'),
                   subtitle: const Text(
-                    'Bật để ứng dụng hiển thị màn hình bảo trì khi khởi động.',
+                    'Bật để ứng dụng hiện màn hình bảo trì khi người dùng đăng nhập hoặc mở lại app.',
                   ),
                   value: maintenanceOn,
                   onChanged: _savingPreset
                       ? null
                       : (next) => _saveKeyValue(
-                            key: 'maintenance',
+                            key: 'maintenance_mode',
                             value: next,
                             successMessage: next
-                                ? 'Đã bật chế độ bảo trì.'
-                                : 'Đã tắt chế độ bảo trì.',
+                                ? 'Đã bật chế độ bảo trì (maintenance_mode = true).'
+                                : 'Đã tắt chế độ bảo trì (maintenance_mode = false).',
                           ),
                 ),
               ),
@@ -307,6 +309,28 @@ class _AdminConfigScreenState extends State<AdminConfigScreen> {
                     child: const Text('Lưu'),
                   ),
                 ],
+              ),
+              const SizedBox(height: AppGaps.sm),
+              Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile(
+                  key: const Key('preset_force_update_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Bắt buộc cập nhật (force_update)'),
+                  subtitle: const Text(
+                    'Khi phiên bản app thấp hơn min_version: bật để chặn vào app, tắt để chỉ nhắc cập nhật.',
+                  ),
+                  value: forceUpdateOn,
+                  onChanged: _savingPreset
+                      ? null
+                      : (next) => _saveKeyValue(
+                            key: 'force_update',
+                            value: next,
+                            successMessage: next
+                                ? 'Đã bật bắt buộc cập nhật (force_update = true).'
+                                : 'Đã tắt bắt buộc cập nhật (force_update = false).',
+                          ),
+                ),
               ),
             ],
           ),
@@ -519,7 +543,7 @@ class _ConfigEditorDialogState extends State<_ConfigEditorDialog> {
                 controller: _keyController,
                 enabled: widget.existing == null && !_saving,
                 decoration: const InputDecoration(
-                  hintText: 'vd: maintenance, min_version, feature.banner',
+                  hintText: 'vd: maintenance_mode, min_version, force_update',
                 ),
               ),
               const SizedBox(height: AppGaps.md),

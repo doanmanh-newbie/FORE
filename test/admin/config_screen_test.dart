@@ -28,7 +28,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Đang bảo trì'), findsOneWidget);
       expect(
-        repo.items.firstWhere((e) => e.key == 'maintenance').value,
+        repo.items.firstWhere((e) => e.key == 'maintenance_mode').value,
         isTrue,
       );
 

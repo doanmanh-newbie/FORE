@@ -1,27 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/design/app_theme.dart';
 import '../core/design/colors.dart';
 import '../core/design/spacing.dart';
 import '../core/design/typography.dart';
+import '../core/widgets/brand_logo.dart';
 
-/// Bảng màu Super-Admin đồng bộ trực tiếp theo Figma `418:1031` / `418:1055` / `418:1167`:
-/// Xanh rừng đậm (#0D3B2E), Xanh ngọc lục bảo (#1F6E58), Xanh ngọc logo (#51A19B),
-/// Bạc hà nhạt (#D9E8E3 / #B5D8CD) trên nền kem (#F8F7F2).
+/// Bảng màu Super-Admin đồng bộ trực tiếp theo bộ "Navy" mới của Fore (`DESIGN.md`):
+/// Xanh Navy chính (#1E4A72), Xanh phụ (#2F6699), điểm nhấn sáng (#4A88C4),
+/// Xanh nhạt (#DCE7F3 / #C7DAF0) trên nền xám lạnh (#F4F6F9) và thẻ trắng (#FFFFFF).
+/// Giữ nguyên tên hằng số cũ để các màn hình Admin không phải đổi chỗ gọi.
 abstract final class AdminPalette {
-  static const forestDark = Color(0xFF0D3B2E);
-  static const forestTeal = Color(0xFF1F6E58);
-  static const logoTeal = Color(0xFF51A19B);
-  static const logoInk = Color(0xFF0C2D32);
-  static const mintSoft = Color(0xFFD9E8E3);
-  static const mintMuted = Color(0xFFB5D8CD);
-  static const cream = Color(0xFFF8F7F2);
+  static const forestDark = Color(0xFF1E4A72);
+  static const forestTeal = Color(0xFF2F6699);
+  static const logoTeal = Color(0xFF4A88C4);
+  static const logoInk = Color(0xFF14233A);
+  static const mintSoft = Color(0xFFDCE7F3);
+  static const mintMuted = Color(0xFFC7DAF0);
+  static const cream = Color(0xFFF4F6F9);
   static const white = Color(0xFFFFFFFF);
 }
 
 /// Theme của Fore Admin Web: kế thừa toàn bộ nền tảng `AppTheme` trong `lib/core/`
-/// và áp dụng tone màu Xanh rừng + Xanh ngọc của Super-Admin.
+/// và đồng bộ hoàn toàn sang bộ màu Navy của ứng dụng chính.
 abstract final class AdminTheme {
   static ThemeData light() => _apply(AppTheme.light(), isDark: false);
 
@@ -29,9 +30,9 @@ abstract final class AdminTheme {
 
   static ThemeData _apply(ThemeData base, {required bool isDark}) {
     final primaryButtonBg =
-        isDark ? AdminPalette.logoTeal : AdminPalette.forestTeal;
+        isDark ? AdminPalette.logoTeal : AdminPalette.forestDark;
     final primaryButtonFg =
-        isDark ? AdminPalette.forestDark : AdminPalette.white;
+        isDark ? AdminPalette.logoInk : AdminPalette.white;
     final pill = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadius.pill),
     );
@@ -66,7 +67,7 @@ abstract final class AdminTheme {
           foregroundColor:
               isDark ? AdminPalette.mintSoft : AdminPalette.forestDark,
           side: BorderSide(
-            color: isDark ? AdminPalette.logoTeal : AdminPalette.forestTeal,
+            color: isDark ? AdminPalette.logoTeal : AdminPalette.forestDark,
           ),
           textStyle: const TextStyle(
             fontFamily: AppFonts.body,
@@ -78,7 +79,7 @@ abstract final class AdminTheme {
         style: TextButton.styleFrom(
           minimumSize: const Size(48, AppSizes.controlHeight),
           foregroundColor:
-              isDark ? AdminPalette.mintSoft : AdminPalette.forestTeal,
+              isDark ? AdminPalette.mintSoft : AdminPalette.forestDark,
         ),
       ),
       navigationRailTheme: const NavigationRailThemeData(
@@ -123,12 +124,12 @@ abstract final class AdminTheme {
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AdminPalette.forestTeal
+              ? AdminPalette.forestDark
               : AppColors.disabledFill,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AdminPalette.forestTeal
+              ? AdminPalette.forestDark
               : AppColors.border,
         ),
       ),
@@ -136,38 +137,23 @@ abstract final class AdminTheme {
   }
 }
 
-/// Logo biểu trưng hình kim cương + ánh sao của Fore (vector gốc từ Figma `418:1035`).
-/// Dùng `SvgPicture.string` để giữ gọn trong `lib/admin/` mà không cần sửa `pubspec.yaml`.
+/// Dùng trực tiếp logo chữ F tông Navy mới của Fore (`assets/brand/fore_f.png`)
+/// thông qua [BrandMark] trong `lib/core/widgets/brand_logo.dart`.
 class AdminBrandMark extends StatelessWidget {
   const AdminBrandMark({super.key, this.size = 44});
 
   final double size;
 
-  static const _svg = '''
-<svg width="54" height="54" viewBox="0 0 54 54" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M0 29.7L13.5 16.2L27 25.92L40.5 16.2L54 29.7L27 54L0 29.7Z" fill="#0C2D32"/>
-  <path d="M0 29.7L13.5 16.2L19.44 23.22L12.42 29.7H0ZM54 29.7L40.5 16.2L34.56 23.22L41.58 29.7H54ZM0 29.7H12.42L27 54L0 29.7ZM54 29.7H41.58L27 54L54 29.7Z" fill="#51A19B"/>
-  <path d="M7.56 0H10.8C12.96 9.72 18.9 15.12 27 15.12C35.1 15.12 41.04 9.72 43.2 0H46.44C44.82 12.96 36.72 22.68 30.78 23.22H23.22C17.28 22.68 9.18 12.96 7.56 0Z" fill="#0C2D32"/>
-  <circle cx="27" cy="7.02" r="5.94" fill="#51A19B"/>
-  <path d="M27 29.16L29.16 35.1L35.1 37.26L29.16 39.42L27 45.36L24.84 39.42L18.9 37.26L24.84 35.1L27 29.16Z" fill="#F3F7F5"/>
-</svg>
-''';
-
   @override
   Widget build(BuildContext context) {
     return Semantics(
       label: 'Logo Fore',
-      child: SvgPicture.string(
-        _svg,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-      ),
+      child: BrandMark(size: size),
     );
   }
 }
 
-/// Huy hiệu tròn nền sáng chứa [AdminBrandMark], nổi bật trên nền xanh rừng đậm.
+/// Huy hiệu tròn nền trắng chứa [AdminBrandMark], nổi bật trên header và thanh điều hướng Navy.
 class AdminLogoBadge extends StatelessWidget {
   const AdminLogoBadge({super.key, this.size = 44});
 
@@ -180,10 +166,10 @@ class AdminLogoBadge extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: const BoxDecoration(
-        color: AdminPalette.cream,
+        color: AdminPalette.white,
         shape: BoxShape.circle,
       ),
-      child: AdminBrandMark(size: size * 0.68),
+      child: AdminBrandMark(size: size * 0.64),
     );
   }
 }
