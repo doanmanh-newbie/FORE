@@ -42,6 +42,7 @@ import '../../settings/presentation/team_screens.dart';
 import '../../shop/presentation/shop_switcher.dart';
 import '../data/owner_dashboard_repository.dart';
 import '../application/owner_dashboard_controller.dart';
+import '../application/owner_tab_requests.dart';
 import '../domain/owner_dashboard_models.dart';
 import '../../../core/errors/network_errors.dart';
 import '../menu/menu_home_view.dart';
@@ -117,10 +118,26 @@ class _OwnerHomeContentState extends State<_OwnerHomeContent>
     );
   }
 
+  /// Yêu cầu đổi tab từ ngoài trang chủ (nút "Mở" của Hỏi Fore); không có ở test cũ.
+  OwnerTabRequests? _tabRequests;
+
+  void _onTabRequest() {
+    final tab = _tabRequests?.take();
+    if (tab == null || !mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _openTab(tab);
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    try {
+      _tabRequests = context.read<OwnerTabRequests>()
+        ..addListener(_onTabRequest);
+    } on ProviderNotFoundException {
+      _tabRequests = null;
+    }
     // Không xin quyền hàng loạt lúc đăng nhập: mỗi quyền chỉ xin đúng lúc dùng (chụp ảnh món, bật thông báo).
     final source = context.read<OwnerDashboardDataSource>();
     _reconcile = ReconcileListController(
@@ -136,6 +153,7 @@ class _OwnerHomeContentState extends State<_OwnerHomeContent>
 
   @override
   void dispose() {
+    _tabRequests?.removeListener(_onTabRequest);
     WidgetsBinding.instance.removeObserver(this);
     _reconcile.dispose();
     _menuStore?.dispose();

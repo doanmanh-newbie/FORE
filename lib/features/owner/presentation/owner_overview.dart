@@ -37,6 +37,8 @@ extension _OwnerOverview on _OwnerHomeContentState {
             shift: data.openShift,
             onOpenOps: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
+                // Tên 'ops': nút nổi Hỏi Fore ẩn ở chế độ bán hàng.
+                settings: const RouteSettings(name: 'ops'),
                 builder: (_) => OpsHomeScreen(
                   onBackToManagement: _returnToManagement,
                 ),

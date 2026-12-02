@@ -31,6 +31,8 @@ import '../features/settings/domain/settings_repository.dart';
 import '../features/inventory/domain/inventory_repository.dart';
 import '../features/assistant/data/functions_assistant_repository.dart';
 import '../features/assistant/domain/assistant_repository.dart';
+import '../features/assistant/presentation/ask_fore_launcher.dart';
+import '../features/owner/application/owner_tab_requests.dart';
 import '../features/owner/data/owner_dashboard_repository.dart';
 import '../features/owner/menu/menu_image_service.dart';
 import '../features/owner/menu/menu_repository.dart';
@@ -43,6 +45,9 @@ import 'app_routes.dart';
 /// `main.dart` truyền bản Supabase, test truyền bản giả.
 /// Navigator gốc: để các listener đặt phía trên Navigator (vd link đặt lại mật khẩu) mở được hộp thoại.
 final appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Theo dõi route đang hiện để nút nổi "Hỏi Fore" biết khi nào ẩn.
+final assistantRouteObserver = AssistantRouteObserver();
 
 class ForeApp extends StatelessWidget {
   const ForeApp({
@@ -160,6 +165,9 @@ class ForeApp extends StatelessWidget {
         Provider<AssistantRepository>(
           create: (_) => FunctionsAssistantRepository(Supabase.instance.client),
         ),
+        ChangeNotifierProvider<OwnerTabRequests>(
+          create: (_) => OwnerTabRequests(),
+        ),
         Provider<MenuRepository>(
           create: (context) => RpcMenuRepository(context.read<RpcClient>()),
         ),
@@ -193,8 +201,14 @@ class ForeApp extends StatelessWidget {
               child: RemoteConfigGate(
                   child: PasswordRecoveryListener(
                       navigatorKey: appNavigatorKey,
-                      child: PushMessageListener(child: child!)))),
-          navigatorObservers: firebaseServices?.navigatorObservers ?? const [],
+                      child: PushMessageListener(
+                          child: AskForeLauncher(
+                              routeName: assistantRouteObserver.current,
+                              child: child!))))),
+          navigatorObservers: [
+            ...?firebaseServices?.navigatorObservers,
+            assistantRouteObserver,
+          ],
           initialRoute: AppRoutes.splash,
           onGenerateRoute: AppRoutes.generate,
         ),
