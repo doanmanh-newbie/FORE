@@ -144,6 +144,34 @@ begin
   return v_id;
 end $$;
 
+-- Lấy một lượt hỏi trợ lý Hỏi Fore (chỉ chủ quán). Giới hạn/quán/ngày kinh doanh (06:00 giờ VN)
+-- lấy từ app_config 'assistant_daily_limit' (mặc định 50). Còn lượt → ghi events và allowed=true.
+create or replace function assistant_take_quota() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_shop  uuid := app_shop_id();
+  v_limit integer;
+  v_used  integer;
+  v_start timestamptz;
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  -- khóa theo quán để hai câu hỏi cùng lúc không vượt giới hạn
+  perform pg_advisory_xact_lock(hashtext('assistant_quota:' || v_shop::text));
+  select case when jsonb_typeof(c.value) = 'number' then (c.value #>> '{}')::integer end
+    into v_limit from app_config c where c.key = 'assistant_daily_limit';
+  v_limit := coalesce(v_limit, 50);
+  v_start := (date_trunc('day', (now() at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')
+              + interval '6 hours') at time zone 'Asia/Ho_Chi_Minh';
+  select count(*)::integer into v_used
+    from events e
+   where e.shop_id = v_shop and e.name = 'assistant_question' and e.created_at >= v_start;
+  if v_used >= v_limit then
+    return jsonb_build_object('allowed', false, 'used', v_used, 'limit', v_limit);
+  end if;
+  insert into events (user_id, shop_id, name) values (auth.uid(), v_shop, 'assistant_question');
+  return jsonb_build_object('allowed', true, 'used', v_used + 1, 'limit', v_limit);
+end $$;
+
 -- Ghi IP + user agent sau khi đăng nhập. IP lấy từ header x-forwarded-for do PostgREST chuyển vào
 -- (phần tử đầu tiên là IP của máy khách); app không truyền IP nên không tự khai sai được.
 create or replace function record_login() returns void
@@ -443,6 +471,9 @@ grant execute on function
   admin_list_logins(uuid, integer),
   admin_set_config(text, jsonb)
 to authenticated;
+
+revoke all on function assistant_take_quota() from public, anon;
+grant execute on function assistant_take_quota() to authenticated;
 
 -- ---------- 6) Supabase Realtime cho ca và bill ----------
 -- App nghe thay đổi của ca đang chạy và bill trong ca (lọc theo shop_id) thay cho tải lại theo giờ.

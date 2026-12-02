@@ -588,6 +588,73 @@ end $$;
 revoke all on function owner_dashboard(timestamptz, timestamptz) from public, anon;
 grant execute on function owner_dashboard(timestamptz, timestamptz) to authenticated;
 
+-- ---------- Lợi nhuận gộp theo khoảng thời gian (Tổng quan + trợ lý Hỏi Fore) ----------
+-- Doanh thu = tổng bill đã thanh toán. Giá vốn lấy từ sổ kho (bán/hủy bill × giá vốn nguyên liệu),
+-- nên tính cả topping. Nguyên liệu đã tiêu thụ mà chưa có giá vốn → status 'unknown',
+-- cogs/profit null và liệt kê trong missing_cost ("chưa biết không phải ổn").
+create or replace function owner_profit_summary(p_from timestamptz, p_to timestamptz)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_shop uuid := app_shop_id();
+  v_end timestamptz;
+  v_revenue bigint;
+  v_bills integer;
+  v_cogs numeric;
+  v_missing jsonb;
+begin
+  if v_shop is null or not app_is_owner() then
+    raise exception 'OWNER_ONLY';
+  end if;
+  if p_from is null or p_to is null or p_to <= p_from
+     or p_to - p_from > interval '62 days' then
+    raise exception 'DATE_RANGE_INVALID';
+  end if;
+  v_end := least(p_to, now());
+
+  select coalesce(sum(b.total_amount), 0)::bigint, count(*)::integer
+    into v_revenue, v_bills
+    from bills b
+   where b.shop_id = v_shop
+     and b.status = 'paid'
+     and b.paid_at >= p_from
+     and b.paid_at < v_end;
+
+  with used as (
+    select sl.ingredient_id, -sum(sl.qty_delta) as qty
+      from stock_ledger sl
+     where sl.shop_id = v_shop
+       and sl.kind in ('sale', 'void_sale')
+       and sl.at >= p_from
+       and sl.at < v_end
+     group by sl.ingredient_id
+    having sum(sl.qty_delta) <> 0
+  )
+  select sum(u.qty * i.unit_cost),
+         coalesce(jsonb_agg(jsonb_build_object('ingredient_id', i.id, 'name', i.name)
+                            order by i.name) filter (where i.unit_cost is null), '[]'::jsonb)
+    into v_cogs, v_missing
+    from used u
+    join ingredients i on i.id = u.ingredient_id and i.shop_id = v_shop;
+
+  if jsonb_array_length(v_missing) > 0 then
+    return jsonb_build_object(
+      'revenue', v_revenue, 'cogs', null, 'profit', null, 'status', 'unknown',
+      'missing_cost', v_missing, 'bill_count', v_bills);
+  end if;
+
+  return jsonb_build_object(
+    'revenue', v_revenue,
+    'cogs', round(coalesce(v_cogs, 0))::bigint,
+    'profit', v_revenue - round(coalesce(v_cogs, 0))::bigint,
+    'status', 'ok',
+    'missing_cost', '[]'::jsonb,
+    'bill_count', v_bills);
+end $$;
+
+revoke all on function owner_profit_summary(timestamptz, timestamptz) from public, anon;
+grant execute on function owner_profit_summary(timestamptz, timestamptz) to authenticated;
+
 -- ---------- Danh sách ca đã đóng cho màn Đối soát (chọn ngày, lọc, tải thêm) ----------
 -- p_from/p_to: khoảng ngày làm việc (tối đa 62 ngày) tính theo giờ MỞ ca.
 -- p_filter: all | attention (ca vàng/đỏ) | unhandled (chủ chưa đánh dấu đã xử lý)
