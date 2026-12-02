@@ -25,7 +25,6 @@ class InventoryHubView extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: shift,
         builder: (context, _) {
-          final missing = shift.closeStatus?.missingCounts ?? 0;
           return PageScaffold(
             children: [
               Text('Kho', style: AppTextStyles.display),
@@ -48,15 +47,14 @@ class InventoryHubView extends StatelessWidget {
               ActionTile(
                 icon: ForeIcon(ForeIcons.calendar, color: AppColors.ink),
                 title: 'Kiểm kê đầu ca',
-                subtitle: 'Đếm nguyên liệu trước khi bán',
+                subtitle: 'Dùng lại số lần trước, chỉ sửa thứ thay đổi',
                 onTap: () => onCount(CountKind.open),
               ),
               const SizedBox(height: 12),
               ActionTile(
                 icon: ForeIcon(ForeIcons.lock, color: AppColors.ink),
                 title: 'Kiểm kê cuối ca',
-                subtitle: 'Đếm đủ rồi mới đóng ca được',
-                badge: missing > 0 ? 'Còn $missing' : null,
+                subtitle: 'Không bắt buộc, có thể dùng lại số lần trước',
                 onTap: () => onCount(CountKind.close),
               ),
             ],

@@ -17,7 +17,6 @@ import '../../../core/widgets/fore_card.dart';
 import 'kho_widgets.dart';
 import 'purchase_screens.dart';
 import 'shop_compare_sheet.dart';
-import 'stocktake_screens.dart';
 import 'supplier_screens.dart';
 import 'waste_screens.dart';
 import 'week_review_screen.dart';
@@ -129,15 +128,6 @@ class _OwnerKhoHomeState extends State<OwnerKhoHome> {
       ),
       const SizedBox(height: 16),
       const KhoSectionTitle('Ưu tiên hôm nay'),
-      if (o.pendingStocktakes.isNotEmpty)
-        for (final k in o.pendingStocktakes)
-          _PriorityTile(
-            icon: Icons.fact_check_outlined,
-            title: 'Duyệt kiểm kê ${k.code}',
-            subtitle:
-                '${k.staffName} gửi ${k.submittedAt == null ? '' : formatDateTimeShort(k.submittedAt!)} · ${k.varianceLines == 0 ? 'Không lệch' : '${k.varianceLines} dòng lệch'}',
-            onTap: () => _go(StocktakeReviewScreen(stocktakeId: k.id)),
-          ),
       if (soonest != null)
         _PriorityTile(
           icon: Icons.hourglass_bottom_rounded,
@@ -171,8 +161,7 @@ class _OwnerKhoHomeState extends State<OwnerKhoHome> {
           subtitle: 'Ghi nhầm hao hụt hoặc phiếu nhập',
           onTap: () => _go(const InventoryRequestsScreen()),
         ),
-      if (o.pendingStocktakes.isEmpty &&
-          soonest == null &&
+      if (soonest == null &&
           o.needsPricingCount == 0 &&
           o.expiringLots.isEmpty &&
           o.openRequestCount == 0)
@@ -237,12 +226,6 @@ class _OwnerKhoHomeState extends State<OwnerKhoHome> {
               ? '${o.draftOrderCount} phiếu nháp đang chờ'
               : 'Nhập mới, xem lại các phiếu đã ghi',
           onTap: () => _go(const OrdersScreen()),
-        ),
-        _MenuTile(
-          icon: Icons.fact_check_outlined,
-          title: 'Kiểm kê',
-          subtitle: 'Đếm & đối chiếu, duyệt điều chỉnh',
-          onTap: () => _go(const StocktakeListScreen()),
         ),
         _MenuTile(
           icon: Icons.auto_graph_rounded,

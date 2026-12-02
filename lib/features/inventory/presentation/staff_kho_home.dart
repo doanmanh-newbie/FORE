@@ -14,7 +14,6 @@ import '../domain/kho_models.dart';
 import '../domain/kho_repository.dart';
 import 'kho_widgets.dart';
 import 'purchase_screens.dart';
-import 'stocktake_screens.dart';
 import 'waste_screens.dart';
 import '../../../core/widgets/lazy_list_view.dart';
 
@@ -56,7 +55,6 @@ class _StaffKhoHomeState extends State<StaffKhoHome> {
         listenable: _data,
         builder: (context, _) {
           final d = _data.data;
-          final k = d?.stocktake;
           return RefreshIndicator(
             onRefresh: () => _data.load(silent: true),
             child: LazyListView(
@@ -95,24 +93,6 @@ class _StaffKhoHomeState extends State<StaffKhoHome> {
                   onTap: () => _go(const PoFormScreen(isOwner: false)),
                 ),
                 _ActionTile(
-                  icon: Icons.fact_check_outlined,
-                  title: switch (k?.status) {
-                    StocktakeStatus.draft => 'Tiếp tục kiểm kê · ${k!.counted}/${k.total}',
-                    StocktakeStatus.recount => 'Đếm lại theo yêu cầu của chủ',
-                    _ => 'Kiểm kê trong ca',
-                  },
-                  subtitle: switch (k?.status) {
-                    StocktakeStatus.submitted =>
-                      '${k!.code} đã gửi, chờ chủ duyệt. Có thể đếm đợt mới',
-                    StocktakeStatus.approved => '${k!.code} đã được duyệt. Có thể đếm đợt mới',
-                    StocktakeStatus.recount => k!.reviewNote ?? 'Một vài dòng cần đếm lại',
-                    StocktakeStatus.draft => 'Nháp ${k!.code} còn nguyên',
-                    _ => 'Đếm mù, không hiện số hệ thống',
-                  },
-                  highlight: k?.status == StocktakeStatus.recount,
-                  onTap: () => _go(const CountScreen()),
-                ),
-                _ActionTile(
                   icon: Icons.delete_outline_rounded,
                   title: 'Ghi hao hụt',
                   subtitle: 'Hết hạn, đổ vỡ, căn chỉnh máy…',
@@ -144,14 +124,12 @@ class _ActionTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.highlight = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final bool highlight;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -161,14 +139,14 @@ class _ActionTile extends StatelessWidget {
           child: Row(children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: highlight ? AppColors.statusAttentionTint : AppColors.navIndicator,
+                color: AppColors.navIndicator,
                 borderRadius: BorderRadius.circular(AppSizes.radiusTile),
               ),
               child: SizedBox(
                 width: 44,
                 height: 44,
                 child: Icon(icon,
-                    color: highlight ? AppColors.statusAttention : AppColors.brand),
+                    color: AppColors.brand),
               ),
             ),
             const SizedBox(width: 12),

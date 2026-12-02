@@ -20,16 +20,12 @@ class CloseShiftView extends StatefulWidget {
     super.key,
     required this.shift,
     required this.onViewBills,
-    required this.onCountStock,
   });
 
   final OpsShiftController shift;
 
   /// Đi tới nơi xử lý bill đang mở (tab Mang đi / Trang chủ).
   final VoidCallback onViewBills;
-
-  /// Mở phiếu kiểm kê cuối ca.
-  final VoidCallback onCountStock;
 
   @override
   State<CloseShiftView> createState() => _CloseShiftViewState();
@@ -134,19 +130,6 @@ class _CloseShiftViewState extends State<CloseShiftView> {
                             'Thanh toán hoặc hủy hết rồi mới đóng ca được.',
                         actionLabel: 'Xem bill',
                         onAction: widget.onViewBills,
-                      ),
-                      const SizedBox(height: 12),
-                      _CheckCard(
-                        loading: status == null,
-                        ok: status?.missingCounts == 0,
-                        okTitle: 'Đã đếm đủ nguyên liệu cuối ca',
-                        okText: 'Kiểm kê cuối ca đã hoàn tất.',
-                        pendingTitle:
-                            'Còn ${status?.missingCounts ?? 0} nguyên liệu chưa đếm',
-                        pendingText:
-                            'Đo và nhập số thực tế của từng nguyên liệu.',
-                        actionLabel: 'Đếm ngay',
-                        onAction: widget.onCountStock,
                       ),
                     ],
                   ),

@@ -50,5 +50,6 @@ class CloseStatus {
   final int openBills;
   final int missingCounts;
 
-  bool get ready => openBills == 0 && missingCounts == 0;
+  /// Đóng ca chỉ cần hết bill mở; đếm kho cuối ca không còn bắt buộc.
+  bool get ready => openBills == 0;
 }

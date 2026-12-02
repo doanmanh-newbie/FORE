@@ -750,7 +750,7 @@ end $$;
 
 create or replace function close_shift(p_closing_cash integer) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare v_me uuid := _require_staff(); v_shift uuid := _open_shift_id(); v_missing int;
+declare v_me uuid := _require_staff(); v_shift uuid := _open_shift_id();
 begin
   if p_closing_cash is null or p_closing_cash < 0 then
     raise exception 'CLOSING_CASH_INVALID';
@@ -767,12 +767,8 @@ begin
   if exists (select 1 from bills where shift_id = v_shift and status = 'open') then
     raise exception 'OPEN_BILLS_REMAIN';   -- phải thanh toán hoặc hủy hết bill đang mở
   end if;
-  -- Phải đếm kho cuối ca cho mọi nguyên liệu (trừ loại chỉ kiểm theo tuần)
-  select count(*) into v_missing from ingredients i
-   where i.shop_id = app_shop_id() and i.active and not i.weekly_check
-     and not exists (select 1 from stock_counts c
-                      where c.shift_id = v_shift and c.ingredient_id = i.id and c.kind = 'close');
-  if v_missing > 0 then raise exception 'MISSING_CLOSE_COUNTS'; end if;
+  -- Đếm kho cuối ca KHÔNG còn bắt buộc (quá tốn thời gian): app tự tính tồn theo công thức;
+  -- ai muốn đếm thì vào Kho để đếm.
 
   update shifts set status = 'closed', closed_by = v_me, closed_at = now(), closing_cash = p_closing_cash
    where id = v_shift;

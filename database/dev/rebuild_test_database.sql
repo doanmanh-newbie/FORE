@@ -766,7 +766,7 @@ end $$;
 
 create or replace function close_shift(p_closing_cash integer) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare v_me uuid := _require_staff(); v_shift uuid := _open_shift_id(); v_missing int;
+declare v_me uuid := _require_staff(); v_shift uuid := _open_shift_id();
 begin
   if p_closing_cash is null or p_closing_cash < 0 then
     raise exception 'CLOSING_CASH_INVALID';
@@ -783,12 +783,8 @@ begin
   if exists (select 1 from bills where shift_id = v_shift and status = 'open') then
     raise exception 'OPEN_BILLS_REMAIN';   -- phải thanh toán hoặc hủy hết bill đang mở
   end if;
-  -- Phải đếm kho cuối ca cho mọi nguyên liệu (trừ loại chỉ kiểm theo tuần)
-  select count(*) into v_missing from ingredients i
-   where i.shop_id = app_shop_id() and i.active and not i.weekly_check
-     and not exists (select 1 from stock_counts c
-                      where c.shift_id = v_shift and c.ingredient_id = i.id and c.kind = 'close');
-  if v_missing > 0 then raise exception 'MISSING_CLOSE_COUNTS'; end if;
+  -- Đếm kho cuối ca KHÔNG còn bắt buộc (quá tốn thời gian): app tự tính tồn theo công thức;
+  -- ai muốn đếm thì vào Kho để đếm.
 
   update shifts set status = 'closed', closed_by = v_me, closed_at = now(), closing_cash = p_closing_cash
    where id = v_shift;
@@ -2096,10 +2092,7 @@ begin
     -- Bill trống (chưa có món nào còn hiệu lực) không tính: close_shift tự hủy chúng.
     (select count(*)::integer from bills b where b.shift_id = v_shift and b.status = 'open'
         and exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null)),
-    (select count(*)::integer from ingredients i
-      where i.active and i.shop_id = app_shop_id() and not i.weekly_check
-        and not exists (select 1 from stock_counts c
-                         where c.shift_id = v_shift and c.ingredient_id = i.id and c.kind = 'close'));
+    0::integer;   -- đếm kho cuối ca không còn bắt buộc; giữ cột cho app cũ
 end $$;
 
 -- Bản đồ bàn: mỗi bàn đang dùng được một bill (nếu có) kèm tổng số phần đang gọi.
@@ -2203,8 +2196,12 @@ begin
 end $$;
 
 -- Phiếu kiểm kê: danh sách nguyên liệu cần đếm. ĐẾM MÙ: chỉ có cờ "đã đếm", KHÔNG có số đã nhập, số dự kiến hay tồn.
-create or replace function count_sheet(p_kind text)
-returns table (ingredient_id uuid, name text, unit text, importance text, weekly_check boolean, group_name text, counted boolean)
+-- Phiếu đếm kho. Kèm số đếm GẦN NHẤT của từng nguyên liệu (mọi ca, đầu hay cuối ca) để
+-- nhân viên bấm "Dùng lại" thay vì đếm lại từ đầu những thứ không đổi.
+drop function if exists count_sheet(text);
+create function count_sheet(p_kind text)
+returns table (ingredient_id uuid, name text, unit text, importance text, weekly_check boolean, group_name text,
+               counted boolean, last_qty integer, last_at timestamptz)
 language plpgsql stable security definer set search_path = public as $$
 declare v_shift uuid;
 begin
@@ -2214,8 +2211,12 @@ begin
   return query
     select i.id, i.name, i.unit, i.importance, i.weekly_check, i.group_name,
            exists (select 1 from stock_counts c
-                    where c.shift_id = v_shift and c.ingredient_id = i.id and c.kind = p_kind)
+                    where c.shift_id = v_shift and c.ingredient_id = i.id and c.kind = p_kind),
+           lc.counted_qty, lc.counted_at
       from ingredients i
+      left join lateral (select c.counted_qty, c.counted_at from stock_counts c
+                          where c.ingredient_id = i.id
+                          order by c.counted_at desc limit 1) lc on true
      where i.active and i.shop_id = app_shop_id()
      order by (i.importance = 'important') desc, i.weekly_check, i.group_name nulls last, i.name;
 end $$;

@@ -123,14 +123,6 @@ extension _OwnerActions on _OwnerHomeContentState {
           onTap: () => push(const IngredientListScreen()),
         ),
         MoreEntry(
-          id: 'stocktake',
-          group: stockGroup,
-          icon: Icons.fact_check_outlined,
-          title: 'Kiểm kê',
-          subtitle: 'Đếm, đối chiếu, duyệt điều chỉnh',
-          onTap: () => push(const StocktakeListScreen()),
-        ),
-        MoreEntry(
           id: 'tab-reconcile',
           group: jumpGroup,
           icon: Icons.fact_check_outlined,

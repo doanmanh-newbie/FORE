@@ -210,7 +210,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Còn 2'), findsOneWidget);
+    // Đếm cuối ca không còn bắt buộc: không còn huy hiệu "Còn N" nhắc đếm.
+    expect(find.text('Còn 2'), findsNothing);
     await tester.tap(find.text('Nhập hàng'));
     await tester.tap(find.text('Kiểm kê đầu ca'));
     await tester.tap(find.text('Kiểm kê cuối ca'));
@@ -299,7 +300,6 @@ void main() {
             body: CloseShiftView(
               shift: shift,
               onViewBills: () {},
-              onCountStock: () {},
             ),
           ),
         ),

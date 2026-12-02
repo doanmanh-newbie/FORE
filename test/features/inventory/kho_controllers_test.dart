@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fore/core/errors/app_failure.dart';
-import 'package:fore/features/inventory/application/count_controller.dart';
 import 'package:fore/features/inventory/application/po_form_controller.dart';
 import 'package:fore/features/inventory/domain/kho_models.dart';
 import 'package:fore/features/inventory/domain/kho_repository.dart';
@@ -128,55 +127,6 @@ void main() {
       final impact = await c.previewImpact();
       expect(impact?.code, 'PN-0711');
       expect(repo.log, ['saveOrder:new:false', 'impact:p1']);
-    });
-  });
-
-  group('CountController', () {
-    test('bắt đầu, đếm đủ rồi gửi; chưa đếm khác với 0', () async {
-      final repo = _FakeKho();
-      final c = CountController(repo);
-      await c.start();
-      expect(c.totalCount, 2);
-      expect(c.countedCount, 0);
-      c.setQty('milk', 0);
-      expect(c.countedCount, 1, reason: 'số 0 vẫn là đã đếm');
-      expect(c.complete, isFalse);
-      await expectLater(c.submit(), throwsA(isA<DatabaseFailure>()));
-      c.setQty('sugar', 5000);
-      expect(c.complete, isTrue);
-      expect(await c.submit(), isTrue);
-      expect(repo.lastSaved, {'milk': 0, 'sugar': 5000});
-      expect(repo.log.last, 'submit');
-      expect(c.locked, isTrue);
-    });
-
-    test('đếm lại chỉ gồm các dòng chủ yêu cầu', () async {
-      final repo = _FakeKho()
-        ..sheet = const CountSheet(
-          id: 'k1',
-          code: 'KK-0711',
-          status: StocktakeStatus.recount,
-          lines: [
-            CountLine(ingredientId: 'milk', name: 'Sữa', unit: 'ml', countedQty: 11000, editable: true, recountRequested: true),
-            CountLine(ingredientId: 'sugar', name: 'Đường', unit: 'g', countedQty: 5000, editable: false, recountRequested: false),
-          ],
-        );
-      final c = CountController(repo);
-      await c.openExisting('k1');
-      expect(c.activeLines.map((l) => l.ingredientId), ['milk']);
-      expect(c.totalCount, 1);
-      expect(c.complete, isTrue);
-    });
-
-    test('lưu nháp chỉ gửi các dòng đã sửa', () async {
-      final repo = _FakeKho();
-      final c = CountController(repo);
-      await c.start();
-      c.setQty('milk', 12000);
-      expect(c.hasUnsaved, isTrue);
-      expect(await c.saveDraft(), isTrue);
-      expect(repo.lastSaved, {'milk': 12000});
-      expect(c.hasUnsaved, isFalse);
     });
   });
 }

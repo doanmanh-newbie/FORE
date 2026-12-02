@@ -416,7 +416,6 @@ class _HomeScreenState extends State<OpsHomeScreen>
       3 => CloseShiftView(
           shift: _shift,
           onViewBills: _viewOpenBills,
-          onCountStock: () => _openCount(CountKind.close),
         ),
       _ => more,
     };

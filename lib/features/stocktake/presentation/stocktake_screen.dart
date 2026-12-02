@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/application/load_phase.dart';
+import '../../../core/format.dart';
 import '../../../core/errors/failure_messages.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -16,9 +17,9 @@ import '../application/stocktake_controller.dart';
 import '../domain/stocktake_models.dart';
 import '../domain/stocktake_repository.dart';
 
-/// Phiếu kiểm kê ĐẾM MÙ (đầu ca / cuối ca).
-/// Màn này không bao giờ hiện số dự kiến, số tồn, số đếm lần trước, hay đúng/sai sau khi nhập.
-/// Sau khi lưu, dòng chỉ còn "Đã đếm"; muốn sửa thì đếm lại từ ô trống.
+/// Phiếu kiểm kê (đầu ca / cuối ca). Không hiện số dự kiến / số tồn của hệ thống.
+/// Mỗi dòng có số đếm lần trước để "Dùng lại"; nút "Dùng lại tất cả" điền sẵn mọi dòng,
+/// nhân viên chỉ sửa thứ đã thay đổi rồi lưu. Sau khi lưu, dòng hiện "Đã đếm".
 class StocktakeScreen extends StatefulWidget {
   const StocktakeScreen(
       {super.key, required this.repository, required this.kind});
@@ -49,6 +50,9 @@ class _StocktakeScreenState extends State<StocktakeScreen> {
       showNotice(context, 'Đã lưu $saved dòng.');
     }
   }
+
+  // Không hiện thông báo: nó che nút Lưu ở đáy. Ô đã có số và nút đổi thành "Lưu N dòng".
+  void _useAllLast() => _c.useAllLast();
 
   Future<bool> _confirmLeave() async {
     final leave = await showDialog<bool>(
@@ -88,7 +92,7 @@ class _StocktakeScreenState extends State<StocktakeScreen> {
                 ScreenHeader(
                   title: 'Kiểm kê ${widget.kind.label.toLowerCase()}',
                   subtitle:
-                      'Đo và nhập số thực tế còn lại. App không hiện số dự kiến.',
+                      'Không đổi thì bấm "Dùng lại" số lần trước, chỉ sửa thứ đã thay đổi.',
                 ),
                 Expanded(child: _body()),
                 _saveBar(),
@@ -177,6 +181,19 @@ class _StocktakeScreenState extends State<StocktakeScreen> {
             sliver: SliverToBoxAdapter(
                 child: Text('Cần đếm', style: AppTextStyles.sectionHeading)),
           ),
+          if (_c.reusable.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              sliver: SliverToBoxAdapter(
+                child: ForeButton(
+                  label:
+                      'Dùng lại tất cả số lần trước (${_c.reusable.length})',
+                  icon: Icons.history_rounded,
+                  variant: ForeButtonVariant.tonal,
+                  onPressed: _c.busy ? null : _useAllLast,
+                ),
+              ),
+            ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
             sliver: SliverList(
@@ -196,7 +213,7 @@ class _StocktakeScreenState extends State<StocktakeScreen> {
                     Text('Kiểm theo tuần',
                         style: AppTextStyles.sectionHeading),
                     const SizedBox(height: 2),
-                    Text('Không bắt buộc đếm lúc cuối ca.',
+                    Text('Chỉ cần đếm mỗi tuần.',
                         style: AppTextStyles.caption),
                   ],
                 ),
@@ -227,9 +244,11 @@ class _StocktakeScreenState extends State<StocktakeScreen> {
         key: ValueKey('${item.id}:$needs'),
         item: item,
         needsInput: needs,
+        draft: _c.draftOf(item.id),
         enabled: !_c.busy,
         onChanged: (v) => _c.setDraft(item.id, v),
         onRecount: () => _c.startRecount(item),
+        onUseLast: () => _c.useLast(item),
       ),
     );
   }
@@ -266,23 +285,38 @@ class _CountRow extends StatefulWidget {
     super.key,
     required this.item,
     required this.needsInput,
+    required this.draft,
     required this.enabled,
     required this.onChanged,
     required this.onRecount,
+    required this.onUseLast,
   });
 
   final CountItem item;
   final bool needsInput;
+
+  /// Số đang nhập của dòng (có thể do "Dùng lại" điền vào).
+  final int? draft;
   final bool enabled;
   final ValueChanged<int?> onChanged;
   final VoidCallback onRecount;
+  final VoidCallback onUseLast;
 
   @override
   State<_CountRow> createState() => _CountRowState();
 }
 
 class _CountRowState extends State<_CountRow> {
-  final _field = TextEditingController();
+  late final _field =
+      TextEditingController(text: widget.draft == null ? '' : '${widget.draft}');
+
+  @override
+  void didUpdateWidget(_CountRow old) {
+    super.didUpdateWidget(old);
+    // Số được điền từ ngoài (nút "Dùng lại"): đưa vào ô nhập.
+    final d = widget.draft;
+    if (d != null && int.tryParse(_field.text) != d) _field.text = '$d';
+  }
 
   @override
   void dispose() {
@@ -330,6 +364,25 @@ class _CountRowState extends State<_CountRow> {
                         ? 'Quan trọng · ${item.unitLabel}'
                         : item.unitLabel,
                     style: AppTextStyles.caption),
+                if (widget.needsInput && item.lastQty != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                          'Lần trước: ${item.lastQty} ${item.unitLabel}'
+                          '${item.lastAt == null ? '' : ' · ${formatDayMonth(item.lastAt!)}'}',
+                          style: AppTextStyles.caption),
+                      TextButton(
+                        onPressed: widget.enabled ? widget.onUseLast : null,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.brand,
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text('Dùng lại'),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),

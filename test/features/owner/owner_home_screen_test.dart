@@ -406,7 +406,6 @@ void main() {
     'Nhà cung cấp',
     'Phiếu nhập hàng',
     'Nguyên liệu',
-    'Kiểm kê',
     'Nhật ký và dữ liệu',
     'Hỗ trợ và cập nhật',
     'Hộp thư',

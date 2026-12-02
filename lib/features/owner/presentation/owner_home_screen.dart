@@ -30,7 +30,6 @@ import '../../inventory/presentation/owner_kho_home.dart';
 import '../../inventory/presentation/waste_screen.dart';
 import '../../inventory/presentation/ingredient_screens.dart';
 import '../../inventory/presentation/purchase_screens.dart';
-import '../../inventory/presentation/stocktake_screens.dart';
 import '../../inventory/presentation/supplier_screens.dart';
 import '../../more/owner_more_hub.dart';
 import '../../settings/presentation/audit_screen.dart';

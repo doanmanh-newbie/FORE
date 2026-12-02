@@ -4,10 +4,9 @@ import '../../../core/errors/app_failure.dart';
 import '../domain/stocktake_models.dart';
 import '../domain/stocktake_repository.dart';
 
-/// Phiếu kiểm kê ĐẾM MÙ. Quy tắc cứng:
-///  - màn hình không bao giờ nhận hay hiển thị số dự kiến, số tồn, hay số đã đếm lần trước;
-///  - sau khi lưu, số vừa nhập bị bỏ khỏi bộ nhớ và dòng chỉ hiện "Đã đếm" (không có đúng/sai);
-///  - muốn sửa thì đếm lại từ ô trống (database dùng số lưu sau cùng, và đánh dấu nếu đếm lại nhiều lần).
+/// Phiếu kiểm kê. Không hiện số dự kiến / số tồn của hệ thống; có số đếm gần nhất của
+/// từng nguyên liệu để "Dùng lại" (một dòng hoặc tất cả), chỉ sửa những dòng thay đổi rồi lưu.
+/// Muốn sửa dòng đã lưu thì "Đếm lại" (database dùng số lưu sau cùng).
 class StocktakeController extends ActionNotifier {
   StocktakeController(this._repo, this.kind);
 
@@ -59,6 +58,35 @@ class StocktakeController extends ActionNotifier {
   int get dailyTotal => dailyItems.length;
   int get dailyCounted => dailyItems.where((i) => i.counted).length;
   bool get allDailyCounted => dailyCounted == dailyTotal;
+
+  /// Số đang nhập (chưa lưu) của một dòng.
+  int? draftOf(String ingredientId) => _drafts[ingredientId];
+
+  /// Dòng cần nhập mà có số lần trước để dùng lại.
+  List<CountItem> get reusable => [
+        for (final i in items)
+          if (needsInput(i) && i.lastQty != null) i
+      ];
+
+  /// Điền số lần trước cho một dòng (chưa lưu, vẫn sửa được).
+  void useLast(CountItem item) {
+    final q = item.lastQty;
+    if (q == null) return;
+    _drafts[item.id] = q;
+    notify();
+  }
+
+  /// Điền số lần trước cho mọi dòng chưa đếm có số cũ, KHÔNG ghi đè số đang gõ dở.
+  int useAllLast() {
+    var n = 0;
+    for (final i in reusable) {
+      if (_drafts.containsKey(i.id)) continue;
+      _drafts[i.id] = i.lastQty!;
+      n++;
+    }
+    notify();
+    return n;
+  }
 
   /// Số dòng đã gõ số nhưng chưa lưu.
   int get pendingCount => _drafts.length;
