@@ -80,3 +80,16 @@ test("công cụ không tham số → khai báo không có parameters", async ()
   const thucDon = decls.find((d: { name: string }) => d.name === "thuc_don");
   assert.equal("parameters" in thucDon, false);
 });
+
+test("503 → thử lại một lần rồi thành công; 503 hai lần → LlmBusyError", async () => {
+  const ok = fakeFetch([{ status: 503, body: {} }, textReply('{"answer":"ổn","sources":[],"facts":[]}')]);
+  const step = await new GeminiProvider(ENV, ok.fn, 0).next("s", [{ role: "user", text: "?" }], TOOL_SPECS);
+  assert.equal(step.kind, "final");
+  assert.equal(ok.requests.length, 2);
+  const bad = fakeFetch([{ status: 503, body: {} }, { status: 503, body: {} }]);
+  await assert.rejects(
+    new GeminiProvider(ENV, bad.fn, 0).next("s", [{ role: "user", text: "?" }], TOOL_SPECS),
+    LlmBusyError,
+  );
+  assert.equal(bad.requests.length, 2);
+});

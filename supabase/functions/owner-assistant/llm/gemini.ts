@@ -18,15 +18,19 @@ export const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
 type Part = Record<string, unknown>;
 type Content = { role: "user" | "model"; parts: Part[] };
 
+const RETRY_503 = 1;
+
 export class GeminiProvider implements LlmProvider {
   private readonly model: string;
   private readonly apiKey: string;
   private readonly fetchFn: typeof fetch;
+  private readonly retryDelayMs: number;
   // Gemini 3 trả thoughtSignature kèm functionCall và yêu cầu gửi lại nguyên phần đó.
   private readonly rawCalls = new Map<string, Part>();
   private seq = 0;
 
-  constructor(env: LlmEnv, fetchFn: typeof fetch = fetch) {
+  constructor(env: LlmEnv, fetchFn: typeof fetch = fetch, retryDelayMs = 800) {
+    this.retryDelayMs = retryDelayMs;
     this.model = env.AI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     this.apiKey = env.GEMINI_API_KEY ?? "";
     this.fetchFn = fetchFn;
@@ -110,17 +114,23 @@ export class GeminiProvider implements LlmProvider {
   }
 
   private async call(body: unknown): Promise<{ parts: Part[] }> {
-    let res: Response;
-    try {
-      res = await this.fetchFn(`${BASE}/${encodeURIComponent(this.model)}:generateContent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new LlmUnavailableError("AI_NETWORK");
+    let res: Response | undefined;
+    for (let attempt = 0; attempt <= RETRY_503; attempt++) {
+      try {
+        res = await this.fetchFn(`${BASE}/${encodeURIComponent(this.model)}:generateContent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
+          body: JSON.stringify(body),
+        });
+      } catch {
+        throw new LlmUnavailableError("AI_NETWORK");
+      }
+      // 503 = Gemini quá tải tạm thời: thử lại một lần rồi mới báo "đang bận".
+      if (res.status !== 503) break;
+      if (attempt < RETRY_503) await new Promise((r) => setTimeout(r, this.retryDelayMs));
     }
-    if (res.status === 429) throw new LlmBusyError();
+    if (!res) throw new LlmUnavailableError("AI_NETWORK");
+    if (res.status === 429 || res.status === 503) throw new LlmBusyError();
     if (!res.ok) throw new LlmUnavailableError(`AI_HTTP_${res.status}`);
     let data: { candidates?: { content?: { parts?: Part[] } }[] };
     try {
