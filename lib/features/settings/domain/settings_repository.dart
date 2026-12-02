@@ -7,15 +7,22 @@ abstract interface class SettingsRepository {
   // Nhân sự
   Future<TeamOverview> team();
 
-  /// Mời một người. Gọi `invite_staff` (kiểm tra số điện thoại/email, trùng người) (mọi người được mời đều là Nhân viên).
+  /// Mời một người. Gọi `invite_staff` (kiểm tra số điện thoại/email, trùng người) rồi gán vai trò cho lời mời.
   Future<String> invite({
     required String fullName,
+    required JobRole role,
     String? phone,
     String? email,
   });
   Future<DateTime> resendInvite(String inviteId);
   Future<void> cancelInvite(String inviteId);
+  Future<void> setMemberRole(String staffId, JobRole role);
   Future<void> revokeMember(String staffId);
+
+  // Vai trò và quyền
+  Future<RoleConfig> roleConfig(JobRole role);
+  Future<int> saveRole(JobRole role, Map<String, bool> permissions,
+      {List<String>? shopIds});
 
   // Hồ sơ quán
   Future<ShopProfile> shopProfile();

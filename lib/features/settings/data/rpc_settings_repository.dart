@@ -36,15 +36,17 @@ class RpcSettingsRepository implements SettingsRepository {
   @override
   Future<String> invite({
     required String fullName,
+    required JobRole role,
     String? phone,
     String? email,
   }) async {
-    final id = '${await _rpc.call('invite_staff', {
-          'p_phone': _clean(phone),
+    // Một lệnh duy nhất: tạo lời mời và gán vai trò cùng một transaction ở database.
+    return '${await _rpc.call('team_invite', {
           'p_full_name': fullName.trim(),
+          'p_phone': _clean(phone),
           'p_email': _clean(email),
+          'p_job_role': role.code,
         })}';
-    return id;
   }
 
   @override
@@ -59,8 +61,30 @@ class RpcSettingsRepository implements SettingsRepository {
   }
 
   @override
+  Future<void> setMemberRole(String staffId, JobRole role) async {
+    await _rpc
+        .call('team_set_role', {'p_staff': staffId, 'p_job_role': role.code});
+  }
+
+  @override
   Future<void> revokeMember(String staffId) async {
     await _rpc.call('team_revoke', {'p_staff': staffId});
+  }
+
+  @override
+  Future<RoleConfig> roleConfig(JobRole role) => _parse(
+      _rpc.call('roles_get', {'p_job_role': role.code}),
+      (r) => RoleConfig.fromJson(settingsObject(r)));
+
+  @override
+  Future<int> saveRole(JobRole role, Map<String, bool> permissions,
+      {List<String>? shopIds}) async {
+    final raw = await _rpc.call('roles_save', {
+      'p_job_role': role.code,
+      'p_permissions': permissions,
+      'p_shops': shopIds,
+    });
+    return raw is num ? raw.round() : 0;
   }
 
   @override

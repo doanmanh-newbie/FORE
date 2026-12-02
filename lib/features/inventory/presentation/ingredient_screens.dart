@@ -23,9 +23,13 @@ import '../../../core/widgets/lazy_list_view.dart';
 // Danh sách nguyên liệu
 // ======================================================================
 class IngredientListScreen extends StatefulWidget {
-  const IngredientListScreen({super.key, this.initialSearch});
+  const IngredientListScreen(
+      {super.key, this.initialSearch, this.readOnly = false});
 
   final String? initialSearch;
+
+  /// Nhân viên có quyền "Xem giá vốn": chỉ xem, không thêm/sửa/nhập có giá (database chỉ cho chủ).
+  final bool readOnly;
 
   @override
   State<IngredientListScreen> createState() => _IngredientListScreenState();
@@ -67,10 +71,12 @@ class _IngredientListScreenState extends State<IngredientListScreen> {
   Widget build(BuildContext context) => KhoPage(
         title: 'Nguyên liệu',
         subtitle: 'Tồn, giá bình quân và lô hàng của từng nguyên liệu',
-        bottom: PrimaryButton(
-          label: 'Thêm nguyên liệu',
-          onPressed: () => _open(const IngredientFormScreen()),
-        ),
+        bottom: widget.readOnly
+            ? null
+            : PrimaryButton(
+                label: 'Thêm nguyên liệu',
+                onPressed: () => _open(const IngredientFormScreen()),
+              ),
         body: ListenableBuilder(
           listenable: _search,
           builder: (context, _) => AsyncView<List<CatalogItem>>(
@@ -120,7 +126,8 @@ class _IngredientListScreenState extends State<IngredientListScreen> {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: KhoCard(
                         onTap: () =>
-                            _open(IngredientProfileScreen(ingredientId: i.id)),
+                            _open(IngredientProfileScreen(
+                                ingredientId: i.id, readOnly: widget.readOnly)),
                         child: Row(children: [
                           Expanded(
                             child: Column(
@@ -158,9 +165,11 @@ class _IngredientListScreenState extends State<IngredientListScreen> {
 // Hồ sơ nguyên liệu
 // ======================================================================
 class IngredientProfileScreen extends StatefulWidget {
-  const IngredientProfileScreen({super.key, required this.ingredientId});
+  const IngredientProfileScreen(
+      {super.key, required this.ingredientId, this.readOnly = false});
 
   final String ingredientId;
+  final bool readOnly;
 
   @override
   State<IngredientProfileScreen> createState() =>
@@ -194,7 +203,7 @@ class _IngredientProfileScreenState extends State<IngredientProfileScreen> {
             subtitle: p == null
                 ? null
                 : '${p.group ?? 'Khác'} · Đơn vị kho: ${displayUnit(p.unit)}',
-            bottom: p == null || !p.active
+            bottom: p == null || !p.active || widget.readOnly
                 ? null
                 : PrimaryButton(
                     label: 'Nhập thêm ${p.name.toLowerCase()}',
@@ -343,11 +352,13 @@ class _IngredientProfileScreenState extends State<IngredientProfileScreen> {
         onPressed: () => _open(IngredientHistoryScreen(
             ingredientId: p.id, name: p.name, unit: p.unit)),
       ),
-      const SizedBox(height: 10),
-      SecondaryButton(
-        label: 'Sửa ngưỡng & thông tin',
-        onPressed: () => _open(IngredientFormScreen(ingredientId: p.id)),
-      ),
+      if (!widget.readOnly) ...[
+        const SizedBox(height: 10),
+        SecondaryButton(
+          label: 'Sửa ngưỡng & thông tin',
+          onPressed: () => _open(IngredientFormScreen(ingredientId: p.id)),
+        ),
+      ],
     ];
   }
 }

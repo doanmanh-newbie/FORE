@@ -23,6 +23,8 @@ import '../inventory/presentation/cash_screen.dart';
 import '../inventory/presentation/staff_kho_home.dart';
 import '../inventory/presentation/waste_screen.dart';
 import '../more/more_view.dart';
+import '../settings/domain/settings_models.dart';
+import '../settings/domain/settings_repository.dart';
 import '../sales/application/table_map_controller.dart';
 import '../sales/application/takeaway_controller.dart';
 import '../sales/data/rpc_sales_repository.dart';
@@ -75,6 +77,11 @@ class _HomeScreenState extends State<OpsHomeScreen>
 
   int _tab = 0;
   bool _hadShift = false;
+
+  /// Quyền theo vai trò của người đang dùng tại quán hiện tại (`null` = chưa tải / không có repo).
+  MyPermissions? _perms;
+  String? _permsShop;
+  bool _loadingPerms = false;
   Timer? _shiftTimer;
 
   /// Realtime cho ca và bill (có [LiveFeed] trong cây widget, tức là app thật).
@@ -100,6 +107,7 @@ class _HomeScreenState extends State<OpsHomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncPermsShop();
     final feed = context.read<LiveFeed?>();
     // Test cũ / chưa cấu hình realtime: giữ tải lại theo giờ.
     if (feed == null) return;
@@ -113,6 +121,31 @@ class _HomeScreenState extends State<OpsHomeScreen>
     final session = Provider.of<SessionController?>(context);
     final state = session?.state;
     _live!.start(state is SessionReady ? state.profile.shopId : null);
+  }
+
+  /// Tải quyền của tôi. Gọi lại khi đổi quán, quay lại app, hoặc mở tab Kho / Thêm
+  /// để chủ đổi quyền là có hiệu lực mà không cần đăng nhập lại.
+  Future<void> _loadPerms() async {
+    final repo = context.read<SettingsRepository?>();
+    if (repo == null || _loadingPerms) return;
+    _loadingPerms = true;
+    try {
+      final p = await repo.myPermissions();
+      if (mounted) setState(() => _perms = p);
+    } catch (e) {
+      debugPrint('Fore: không tải được quyền: $e');
+    } finally {
+      _loadingPerms = false;
+    }
+  }
+
+  void _syncPermsShop() {
+    final state = Provider.of<SessionController?>(context)?.state;
+    final shop = state is SessionSignedIn ? state.profile.shopId : null;
+    if (shop == _permsShop) return;
+    _permsShop = shop;
+    _perms = null;
+    if (shop != null) Future.microtask(_loadPerms);
   }
 
   @override
@@ -134,6 +167,7 @@ class _HomeScreenState extends State<OpsHomeScreen>
     if (state == AppLifecycleState.resumed) {
       _live?.reconnectNow();
       _shift.load();
+      _loadPerms();
       if (_shift.hasOpenShift) {
         _tables.load();
         _takeaway.load();
@@ -221,6 +255,7 @@ class _HomeScreenState extends State<OpsHomeScreen>
     _syncTimers();
     if (tab == 0 && _shift.hasOpenShift) _tables.load();
     if (tab == 1) _takeaway.load();
+    if (tab == 2 || tab == 4) _loadPerms();
   }
 
   /// "Xem bill" ở màn Đóng ca: mở đúng tab đang giữ bill chặn đóng ca.
@@ -329,7 +364,7 @@ class _HomeScreenState extends State<OpsHomeScreen>
                         : _shift.shopName),
                 subtitle: profile == null
                     ? ''
-                    : '${profile.role == StaffRole.owner ? 'Chủ quán' : 'Nhân viên'} · ${profile.fullName}',
+                    : '${_roleLabel(profile)} · ${profile.fullName}',
                 onBack: widget.onBackToManagement,
                 onChooseShop: () => showShopSwitcher(context),
                 pill: ready
@@ -348,6 +383,10 @@ class _HomeScreenState extends State<OpsHomeScreen>
       },
     );
   }
+
+  String _roleLabel(Profile profile) => profile.role == StaffRole.owner
+      ? 'Chủ quán'
+      : (_perms?.jobRole.label ?? 'Nhân viên');
 
   Widget _content(int tab, Profile? profile) {
     if (_shift.phase == OpsShiftPhase.loading) {
@@ -377,13 +416,14 @@ class _HomeScreenState extends State<OpsHomeScreen>
     }
     final more = MoreView(
       personName: profile?.fullName ?? '',
-      roleLabel: profile?.role == StaffRole.owner ? 'Chủ quán' : 'Nhân viên',
+      roleLabel: profile == null ? 'Nhân viên' : _roleLabel(profile),
       shopName: _shift.shop?.name ??
           (profile?.shopName.isNotEmpty == true
               ? profile!.shopName
               : _shift.shopName),
       hasOpenShift: _shift.hasOpenShift,
       isOwner: profile?.role.isOwner ?? false,
+      permissions: _perms,
       onWaste: () => _push(WasteScreen(repository: _inventoryRepo)),
       onCash: () => _push(CashScreen(repository: _inventoryRepo)),
       onPaidBills: () => _push(PaidBillsScreen(repository: _salesRepo)),
@@ -412,7 +452,10 @@ class _HomeScreenState extends State<OpsHomeScreen>
           takeaway: _takeaway,
           servingLabel: _shift.servingLabel,
           onOpenBill: _openBill),
-      2 => StaffKhoHome(shift: _shift, onCount: _openCount),
+      2 => StaffKhoHome(
+          shift: _shift,
+          onCount: _openCount,
+          canRecord: _perms?.can('inventory.record') ?? true),
       3 => CloseShiftView(
           shift: _shift,
           onViewBills: _viewOpenBills,

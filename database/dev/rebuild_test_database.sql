@@ -6548,6 +6548,20 @@ begin
   perform _audit('invite_role', 'shop_invites', p_invite, jsonb_build_object('job_role', p_job_role));
 end $$;
 
+-- Mời kèm vai trò trong MỘT lệnh (một transaction): gán vai trò lỗi thì lời mời cũng không được tạo,
+-- tránh lời mời mang sai vai trò mà chủ không biết.
+create or replace function team_invite(p_full_name text, p_phone text default null, p_email text default null,
+                                       p_job_role text default 'staff') returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  perform _require_owner();
+  if coalesce(p_job_role, '') not in ('manager', 'cashier', 'staff') then raise exception 'ROLE_INVALID'; end if;
+  v_id := invite_staff(p_phone, p_full_name, p_email);
+  if p_job_role <> 'staff' then perform team_set_invite_role(v_id, p_job_role); end if;
+  return v_id;
+end $$;
+
 -- Gửi lại lời mời = gia hạn thêm 7 ngày
 create or replace function team_resend_invite(p_invite uuid) returns timestamptz
 language plpgsql security definer set search_path = public as $$
@@ -6852,7 +6866,7 @@ create policy support_requests_owner_read on support_requests for select to auth
 
 revoke all on function
   my_permissions(), roles_get(text), roles_save(text, jsonb, uuid[]),
-  team_overview(), team_set_invite_role(uuid, text), team_resend_invite(uuid), team_set_role(uuid, text), team_revoke(uuid),
+  team_overview(), team_invite(text, text, text, text), team_set_invite_role(uuid, text), team_resend_invite(uuid), team_set_role(uuid, text), team_revoke(uuid),
   shop_profile_get(), shop_profile_save(jsonb), branches_overview(),
   floor_overview(), area_save(uuid, text), area_set_active(uuid, boolean),
   table_save(uuid, uuid, text, integer), table_set_active(uuid, boolean),
@@ -6860,7 +6874,7 @@ revoke all on function
   from public, anon, authenticated;
 grant execute on function
   my_permissions(), roles_get(text), roles_save(text, jsonb, uuid[]),
-  team_overview(), team_set_invite_role(uuid, text), team_resend_invite(uuid), team_set_role(uuid, text), team_revoke(uuid),
+  team_overview(), team_invite(text, text, text, text), team_set_invite_role(uuid, text), team_resend_invite(uuid), team_set_role(uuid, text), team_revoke(uuid),
   shop_profile_get(), shop_profile_save(jsonb), branches_overview(),
   floor_overview(), area_save(uuid, text), area_set_active(uuid, boolean),
   table_save(uuid, uuid, text, integer), table_set_active(uuid, boolean),

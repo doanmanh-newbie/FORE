@@ -1,6 +1,6 @@
 # Trợ lý AI cho chủ quán — Thiết kế
 
-Ngày: 2026-12-02 · Trạng thái: đã duyệt · Kế hoạch: `docs/superpowers/plans/2026-12-02-tro-ly-ai.md`
+Ngày: 2026-12-02 · Trạng thái: đã duyệt · Kế hoạch: `docs/superpowers/plans/2026-12-02-tro-ly-ai.md` · Bản bổ sung v2: `docs/superpowers/specs/2026-12-02-tro-ly-ai-v2-design.md`
 
 ## 1. Mục đích
 

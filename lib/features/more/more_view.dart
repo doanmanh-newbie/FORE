@@ -6,8 +6,13 @@ import '../../core/widgets/fore_card.dart';
 import '../../core/design/action_tile.dart';
 import '../../core/widgets/fore_action_icons.dart';
 import '../../core/widgets/page_scaffold.dart';
+import '../inventory/presentation/ingredient_screens.dart';
+import '../settings/domain/settings_models.dart';
+import '../settings/presentation/audit_screen.dart';
 import '../settings/presentation/firebase_screen.dart';
+import '../settings/presentation/floor_screen.dart';
 import '../settings/presentation/permissions_screen.dart';
+import '../settings/presentation/shop_profile_screen.dart';
 
 /// Tab "Thêm": ghi hao hụt, thu/chi tiền mặt, tài khoản và đăng xuất.
 /// Các việc của chủ quán (báo cáo, thực đơn, cài đặt) sẽ thêm ở đây sau; nhân viên không thấy.
@@ -20,6 +25,7 @@ class MoreView extends StatelessWidget {
     required this.shopName,
     required this.hasOpenShift,
     required this.isOwner,
+    this.permissions,
     required this.onWaste,
     required this.onCash,
     this.onPaidBills,
@@ -38,6 +44,9 @@ class MoreView extends StatelessWidget {
   /// Ghi hao hụt và thu/chi chỉ làm được khi đang có ca.
   final bool hasOpenShift;
   final bool isOwner;
+
+  /// Quyền theo vai trò (nhân viên). Mỗi quyền chủ bật sẽ mở thêm một mục quản lý.
+  final MyPermissions? permissions;
   final VoidCallback onWaste;
   final VoidCallback onCash;
 
@@ -50,6 +59,53 @@ class MoreView extends StatelessWidget {
   final VoidCallback onInbox;
   final VoidCallback onTeam;
   final VoidCallback onSignOut;
+
+  bool _can(String key) => isOwner || (permissions?.can(key) ?? true);
+
+  /// Các mục quản lý mở ra theo quyền chủ đã bật cho vai trò của nhân viên.
+  List<Widget> _granted(BuildContext context) {
+    final p = permissions;
+    if (p == null) return const [];
+    void open(Widget page) => Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => page));
+    Widget tile(
+            IconData icon, String title, String subtitle, VoidCallback onTap) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: ActionTile(
+            icon: Icon(icon, color: AppColors.ink),
+            title: title,
+            subtitle: subtitle,
+            onTap: onTap,
+          ),
+        );
+    return [
+      if (p.can('members.manage'))
+        tile(Icons.groups_outlined, 'Nhân sự',
+            'Xem, đổi vai trò, thu hồi thành viên', onTeam),
+      if (p.can('inventory.costs'))
+        tile(
+            Icons.inventory_2_outlined,
+            'Nguyên liệu và giá vốn',
+            'Tồn, giá bình quân, lô hàng',
+            () => open(const IngredientListScreen(readOnly: true))),
+      if (p.can('floor.manage'))
+        tile(
+            Icons.table_restaurant_outlined,
+            'Khu vực và bàn',
+            'Thêm, sửa, tạm ẩn khu vực và bàn',
+            () => open(const FloorScreen())),
+      if (p.can('shop.manage'))
+        tile(
+            Icons.store_mall_directory_outlined,
+            'Hồ sơ quán',
+            'Tên, liên hệ, giờ mở cửa, hóa đơn',
+            () => open(const ShopProfileScreen())),
+      if (p.can('data.export'))
+        tile(Icons.history_rounded, 'Nhật ký quản trị',
+            'Ai đã thay đổi gì, xuất CSV', () => open(const AuditScreen())),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) => PageScaffold(
@@ -67,10 +123,12 @@ class MoreView extends StatelessWidget {
           ActionTile(
             icon: Icon(ForeActionIcons.waste, color: AppColors.ink),
             title: 'Ghi hao hụt',
-            subtitle: hasOpenShift
-                ? 'Đổ bỏ, làm sai, cho nhân viên, thử vị'
-                : 'Mở ca để dùng',
-            onTap: hasOpenShift ? onWaste : null,
+            subtitle: !_can('inventory.record')
+                ? 'Vai trò của bạn chưa được bật quyền này'
+                : hasOpenShift
+                    ? 'Đổ bỏ, làm sai, cho nhân viên, thử vị'
+                    : 'Mở ca để dùng',
+            onTap: hasOpenShift && _can('inventory.record') ? onWaste : null,
           ),
           const SizedBox(height: 12),
           ActionTile(
@@ -100,6 +158,7 @@ class MoreView extends StatelessWidget {
             subtitle: 'Mã quán, lời mời',
             onTap: onInbox,
           ),
+          if (!isOwner) ..._granted(context),
           if (isOwner) ...[
             const SizedBox(height: 12),
             ActionTile(
@@ -143,8 +202,9 @@ class MoreView extends StatelessWidget {
             icon: Icon(Icons.verified_user_outlined, color: AppColors.ink),
             title: 'Quyền truy cập',
             subtitle: 'Thông báo, camera, thư viện ảnh, vị trí',
-            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                builder: (_) => const PermissionsScreen())),
+            onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                    builder: (_) => const PermissionsScreen())),
           ),
           const SizedBox(height: 12),
           ActionTile(
@@ -152,8 +212,9 @@ class MoreView extends StatelessWidget {
                 color: AppColors.ink),
             title: 'Kết nối Firebase',
             subtitle: 'Thông báo đẩy, Analytics, Crashlytics',
-            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                builder: (_) => const FirebaseScreen())),
+            onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                    builder: (_) => const FirebaseScreen())),
           ),
         ],
       );

@@ -30,4 +30,4 @@ Hướng dẫn cài database Supabase nằm trong [`HUONG_DAN_NHIEU_QUAN.md`](HU
 
 Thiết lập OTP email/SMS và thiết bị nhân viên 60 ngày: [`docs/supabase-auth-setup.md`](docs/supabase-auth-setup.md).
 
-Kiến trúc thư mục và quy tắc phân lớp Dart được ghi trong [`docs/kien-truc-flutter.md`](docs/kien-truc-flutter.md).
+Kiến trúc hệ thống (sửa gì vào đâu, quy tắc phân lớp, database, kiểm tra, phát hành): [`docs/kien-truc-he-thong.md`](docs/kien-truc-he-thong.md).

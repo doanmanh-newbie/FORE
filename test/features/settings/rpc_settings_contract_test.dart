@@ -36,10 +36,13 @@ void main() {
     final rpc = FakeRpcClient({
       'my_permissions': <String, dynamic>{},
       'team_overview': <String, dynamic>{},
-      'invite_staff': 'inv-1',
+      'team_invite': 'inv-1',
       'team_resend_invite': '2026-11-15T00:00:00Z',
       'cancel_invite': null,
+      'team_set_role': null,
       'team_revoke': null,
+      'roles_get': <String, dynamic>{},
+      'roles_save': 1,
       'shop_profile_get': <String, dynamic>{},
       'shop_profile_save': <String, dynamic>{},
       'branches_overview': [],
@@ -57,10 +60,13 @@ void main() {
 
     await repo.myPermissions();
     await repo.team();
-    await repo.invite(fullName: 'Lan', phone: '0901234567');
+    await repo.invite(fullName: 'Lan', role: JobRole.cashier, phone: '0901234567');
     await repo.resendInvite('i');
     await repo.cancelInvite('i');
+    await repo.setMemberRole('s', JobRole.manager);
     await repo.revokeMember('s');
+    await repo.roleConfig(JobRole.staff);
+    await repo.saveRole(JobRole.staff, {'inventory.record': true}, shopIds: ['x']);
     await repo.shopProfile();
     await repo.saveShopProfile(const ShopProfileDraft(name: 'Fore', address: 'x'));
     await repo.branches();
@@ -85,12 +91,16 @@ void main() {
       expect(sent.difference(sig!.all), isEmpty, reason: '${c.fn}: gửi tham số database không có');
       expect(sig.required.difference(sent), isEmpty, reason: '${c.fn}: thiếu tham số bắt buộc');
     }
+    final used = rpc.calls.map((c) => c.fn).toSet();
+    expect(used.contains('team_invite'), isTrue);
   });
 
-  test('mời vai trò Nhân viên không cần gọi gán vai trò (đã là mặc định)', () async {
-    final rpc = FakeRpcClient({'invite_staff': 'inv-1'});
-    await RpcSettingsRepository(rpc)
-        .invite(fullName: 'Lan', phone: '0901234567');
-    expect(rpc.calls.map((c) => c.fn), ['invite_staff']);
+  test('mời kèm vai trò là MỘT lệnh: không thể còn lời mời mang sai vai trò', () async {
+    final rpc = FakeRpcClient({'team_invite': 'inv-1'});
+    final id = await RpcSettingsRepository(rpc)
+        .invite(fullName: 'Lan', role: JobRole.manager, phone: '0901234567');
+    expect(id, 'inv-1');
+    expect(rpc.calls.map((c) => c.fn), ['team_invite']);
+    expect(rpc.calls.single.params!['p_job_role'], 'manager');
   });
 }

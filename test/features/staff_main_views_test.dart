@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fore/features/sales/application/takeaway_controller.dart';
@@ -10,6 +12,7 @@ import 'package:fore/features/shift/operations/domain/ops_shift_models.dart';
 import 'package:fore/features/shift/operations/presentation/close_shift_view.dart';
 import 'package:fore/features/inventory/presentation/inventory_hub_view.dart';
 import 'package:fore/features/more/more_view.dart';
+import 'package:fore/features/settings/domain/settings_models.dart';
 import 'package:fore/features/stocktake/domain/stocktake_models.dart';
 import 'package:fore/features/stocktake/presentation/stocktake_screen.dart';
 
@@ -92,6 +95,37 @@ void main() {
 
       expect(repository.calls, contains('markPrepDone:first'));
       expect(find.text('Không có đơn nào đang chờ'), findsOneWidget);
+    });
+
+    testWidgets(
+        'danh sách rỗng: Tạo đơn vẫn mở màn gọi món dù tải lại thay nút bằng vòng xoay',
+        (tester) async {
+      final repository = _SlowReloadSales(); // không có đơn nào
+      final controller = TakeawayController(repository);
+      addTearDown(controller.dispose);
+      await controller.load();
+      String? opened;
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: TakeawayView(
+            takeaway: controller,
+            servingLabel: 'phần',
+            onOpenBill: (id) async => opened = id,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      repository.slowReload = Completer<void>(); // lần tải lại sau khi tạo đơn bị giữ chờ
+      await tester.tap(find.text('Tạo đơn'));
+      await tester.pump(const Duration(milliseconds: 50));
+      // Danh sách rỗng đang tải: nút "Tạo đơn" đã bị thay bằng vòng xoay.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      repository.slowReload!.complete();
+      await tester.pumpAndSettle();
+
+      expect(repository.calls.where((c) => c.startsWith('openBill')), hasLength(1));
+      expect(opened, isNotNull, reason: 'bill đã tạo thì phải mở ra');
     });
 
     testWidgets('đơn chưa thu tiền: nút Thu tiền mở bill, không đánh dấu xong',
@@ -272,6 +306,49 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('Thêm: quyền chủ bật cho vai trò mở đúng mục quản lý',
+      (tester) async {
+    Widget view(Map<String, bool> perms) => MaterialApp(
+          home: Scaffold(
+            body: MoreView(
+              personName: 'Hà',
+              roleLabel: 'Quản lý',
+              shopName: 'Fore',
+              hasOpenShift: true,
+              isOwner: false,
+              permissions: MyPermissions.fromJson({
+                'is_owner': false,
+                'job_role': 'manager',
+                'permissions': perms,
+              }),
+              onWaste: () {},
+              onCash: () {},
+              onSwitchShop: () {},
+              onInbox: () {},
+              onTeam: () {},
+              onSignOut: () {},
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(view({
+      'members.manage': true,
+      'floor.manage': true,
+      'inventory.record': false,
+    }));
+    await tester.pumpAndSettle();
+    expect(find.text('Nhân sự'), findsOneWidget);
+    expect(find.text('Khu vực và bàn'), findsOneWidget);
+    expect(find.text('Hồ sơ quán'), findsNothing);
+    expect(find.text('Nhật ký quản trị'), findsNothing);
+    expect(find.text('Vai trò của bạn chưa được bật quyền này'), findsOneWidget);
+
+    await tester.pumpWidget(view({'inventory.record': true}));
+    await tester.pumpAndSettle();
+    expect(find.text('Nhân sự'), findsNothing);
+    expect(find.text('Khu vực và bàn'), findsNothing);
+  });
+
   testWidgets('Đóng ca vừa màn 360x800, đếm mù và xác nhận hai bước',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -383,4 +460,16 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+}
+
+/// Giữ lần tải danh sách đơn mang đi cho tới khi `slowReload` hoàn tất (nếu được đặt).
+class _SlowReloadSales extends FakeSalesRepository {
+  Completer<void>? slowReload;
+
+  @override
+  Future<List<TakeawayOrder>> takeawayOrders() async {
+    final gate = slowReload;
+    if (gate != null) await gate.future;
+    return super.takeawayOrders();
+  }
 }

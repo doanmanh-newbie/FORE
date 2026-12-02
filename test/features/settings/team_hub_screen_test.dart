@@ -49,10 +49,10 @@ void main() {
     expect(repo.calls, ['resend:i1', 'cancel:i1']);
   });
 
-  testWidgets('nhân viên xem được danh sách nhưng không có nút mời', (tester) async {
+  testWidgets('quản lý có quyền thành viên: thấy danh sách nhưng không có nút mời', (tester) async {
     const mgr = MyPermissions(
         isOwner: false,
-        jobRole: JobRole.staff,
+        jobRole: JobRole.manager,
         granted: {'members.manage'});
     await tester.pumpWidget(_app(FakeSettingsRepository(me: mgr)));
     await tester.pumpAndSettle();

@@ -1114,8 +1114,9 @@ class _PoDetailScreenState extends State<PoDetailScreen> {
       await _repo.requestCorrection(kind: 'purchase', refId: o.id, note: note);
       return true;
     });
-    if (done == true && mounted)
+    if (done == true && mounted) {
       showNotice(context, 'Đã gửi yêu cầu cho chủ quán.');
+    }
   }
 
   @override

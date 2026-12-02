@@ -25,10 +25,14 @@ class StaffKhoHome extends StatefulWidget {
     super.key,
     required this.shift,
     required this.onCount,
+    this.canRecord = true,
   });
 
   final OpsShiftController shift;
   final void Function(CountKind kind) onCount;
+
+  /// Quyền "Ghi nhận kho" (chủ có thể tắt cho từng vai trò). Tắt thì ẩn nhập hàng / hao hụt.
+  final bool canRecord;
 
   @override
   State<StaffKhoHome> createState() => _StaffKhoHomeState();
@@ -87,20 +91,25 @@ class _StaffKhoHomeState extends State<StaffKhoHome> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                TileGrid(children: [
-                  _ActionTile(
-                    icon: Icons.local_shipping_outlined,
-                    title: 'Nhập hàng nhanh',
-                    subtitle: 'Ghi đúng lượng nhận. Giá do chủ bổ sung sau',
-                    onTap: () => _go(const PoFormScreen(isOwner: false)),
-                  ),
-                  _ActionTile(
-                    icon: Icons.delete_outline_rounded,
-                    title: 'Ghi hao hụt',
-                    subtitle: 'Hết hạn, đổ vỡ, căn chỉnh máy…',
-                    onTap: () => _go(const WasteEntryScreen()),
-                  ),
-                ]),
+                if (!widget.canRecord)
+                  const KhoNote(
+                      'Vai trò của bạn chưa được bật "Ghi nhận kho". Nhờ chủ quán bật trong Vai trò và phân quyền.',
+                      icon: Icons.lock_outline_rounded)
+                else
+                  TileGrid(children: [
+                    _ActionTile(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'Nhập hàng nhanh',
+                      subtitle: 'Ghi đúng lượng nhận. Giá do chủ bổ sung sau',
+                      onTap: () => _go(const PoFormScreen(isOwner: false)),
+                    ),
+                    _ActionTile(
+                      icon: Icons.delete_outline_rounded,
+                      title: 'Ghi hao hụt',
+                      subtitle: 'Hết hạn, đổ vỡ, căn chỉnh máy…',
+                      onTap: () => _go(const WasteEntryScreen()),
+                    ),
+                  ]),
                 const KhoSectionTitle('Đếm kho theo ca'),
                 TileGrid(children: [
                   _ActionTile(

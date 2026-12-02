@@ -409,6 +409,7 @@ void main() {
     'Nguyên liệu',
     'Nhật ký và dữ liệu',
     'Hỗ trợ và cập nhật',
+    'Vai trò và phân quyền',
     'Hộp thư',
     'Ghi hao hụt',
     'Thu / chi tiền mặt',
