@@ -29,6 +29,8 @@ const _suggestions = [
   'Hôm nay lãi bao nhiêu?',
   'Hôm nay hao hụt bao nhiêu?',
   'Ca nào cần xử lý?',
+  'Tuần này bán tốt hơn tuần trước không?',
+  'Món nào biên lãi đang thấp?',
 ];
 
 /// Màn hội thoại "Hỏi Fore" của chủ quán (mẫu A), lưu lịch sử trên thiết bị theo quán.
@@ -182,16 +184,19 @@ class _AskForeViewState extends State<_AskForeView> {
                         sending: controller.sending,
                         onPressed: () => _send(reviewQuestion),
                       ),
-                      const SizedBox(height: 12),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final text in _suggestions)
-                          ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(text, style: AppTextStyles.captionStrong),
-                            onPressed:
-                                controller.sending ? null : () => _send(text),
-                          ),
-                      ]),
+                      if (turns.isEmpty) ...[
+                        const SizedBox(height: 12),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          for (final text in _suggestions)
+                            ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(text,
+                                  style: AppTextStyles.captionStrong),
+                              onPressed:
+                                  controller.sending ? null : () => _send(text),
+                            ),
+                        ]),
+                      ],
                       const SizedBox(height: 16),
                       for (final turn in turns)
                         Padding(

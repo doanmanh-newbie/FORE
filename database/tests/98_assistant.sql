@@ -237,6 +237,9 @@ begin
   if jsonb_array_length(assistant_conversations_list(10)) <> 0 then
     raise exception 'conversations clear failed';
   end if;
+  if (assistant_period_compare(v_from, v_to, v_from - interval '1 day', v_from) -> 'chenh_lech' ->> 'revenue_diff')::bigint <> -49000 then
+    raise exception 'period compare revenue_diff wrong: %', assistant_period_compare(v_from, v_to, v_from - interval '1 day', v_from);
+  end if;
   reset session authorization;
   delete from platform_admins where user_id = v_owner::uuid;
 

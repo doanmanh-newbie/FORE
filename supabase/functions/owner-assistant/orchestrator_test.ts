@@ -227,3 +227,46 @@ test("chi_tiet_doi_soat và kho_va_nguyen_lieu gắn target vào sources", async
   assert.equal(r.sources.find((s) => s.code === "doi_soat")?.target, "shift-99");
   assert.equal(r.sources.find((s) => s.code === "kho_nguyen_lieu")?.target, "Sữa");
 });
+
+test("so_sanh_ky và canh_bao_bien_lai trả số liệu đã tính → verified", async () => {
+  const rpc = (fn: string) => {
+    if (fn === "assistant_period_compare") {
+      return Promise.resolve({
+        ky_nay: { revenue: 7000000 },
+        ky_truoc: { revenue: 5000000 },
+        chenh_lech: { revenue_diff: 2000000, revenue_pct: 40 },
+      });
+    }
+    if (fn === "menu_overview") {
+      return Promise.resolve({
+        low_margin_pct: 30,
+        items: [{
+          name: "Matcha",
+          active: true,
+          is_draft: false,
+          sizes: [{ name: "M", active: true, price: 40000, cost: 32000, cost_known: true, has_recipe: true }],
+        }],
+      });
+    }
+    return Promise.resolve([]);
+  };
+  const { llm } = scripted([
+    {
+      kind: "tool_calls",
+      calls: [
+        { id: "s1", name: "so_sanh_ky", args: {} },
+        { id: "m1", name: "canh_bao_bien_lai", args: {} },
+      ],
+    },
+    final("Doanh thu tăng 2.000.000đ (40%), món Matcha biên lãi 20%.", {
+      sources: ["tong_quan", "thuc_don"],
+    }),
+  ]);
+  const r = await answerQuestion({
+    messages: [{ role: "user", text: "so sánh tuần này và xem món lãi thấp" }],
+    rpc,
+    llm,
+    now: NOW,
+  });
+  assert.equal(r.verified, true);
+});

@@ -51,6 +51,20 @@ export const TOOL_SPECS: ToolSpec[] = [
     source: "tong_quan",
   },
   {
+    name: "so_sanh_ky",
+    description: "So sánh doanh thu, lợi nhuận, số bill và hao hụt giữa 2 khoảng ngày (mặc định 7 ngày gần nhất so với 7 ngày liền trước), trả sẵn chênh lệch và % tăng/giảm.",
+    parameters: {
+      type: "object",
+      properties: {
+        tu_a: { ...DATE, description: "Ngày bắt đầu kỳ hiện tại (mặc định 7 ngày gần nhất)." },
+        den_a: { ...DATE, description: "Ngày kết thúc kỳ hiện tại." },
+        tu_b: { ...DATE, description: "Ngày bắt đầu kỳ trước (bỏ trống = tự lùi đúng số ngày trước tu_a)." },
+        den_b: { ...DATE, description: "Ngày kết thúc kỳ trước." },
+      },
+    },
+    source: "tong_quan",
+  },
+  {
     name: "danh_sach_ca",
     description: "Các ca trong khoảng ngày kèm kết quả đối soát (xanh/vàng/đỏ) và việc chủ đã xử lý chưa.",
     parameters: {
@@ -100,6 +114,12 @@ export const TOOL_SPECS: ToolSpec[] = [
         tu_khoa: { type: "string", description: "Từ khóa tên món cần tìm (bỏ trống = lấy thực đơn)." },
       },
     },
+    source: "thuc_don",
+  },
+  {
+    name: "canh_bao_bien_lai",
+    description: "Kiểm tra món có biên lợi nhuận thấp hơn ngưỡng, món thiếu công thức/giá vốn và nguyên liệu chưa có giá vốn để gợi ý điều chỉnh giá bán.",
+    parameters: NONE,
     source: "thuc_don",
   },
   {
@@ -272,6 +292,20 @@ const RUNNERS: Record<string, Runner> = {
     const r = range(args, now);
     return trim(await rpc("owner_profit_summary", { p_from: r.from.toISOString(), p_to: r.to.toISOString() }));
   },
+  so_sanh_ky: async (args, rpc, now) => {
+    const rA = range({ tu: args.tu_a, den: args.den_a }, now, 7);
+    const hasB = str(args.tu_b) !== undefined || str(args.den_b) !== undefined;
+    const spanMs = rA.to.getTime() - rA.from.getTime();
+    const rB = hasB
+      ? range({ tu: args.tu_b, den: args.den_b }, now, 7)
+      : { from: new Date(rA.from.getTime() - spanMs), to: rA.from };
+    return trim(await rpc("assistant_period_compare", {
+      p_from_a: rA.from.toISOString(),
+      p_to_a: rA.to.toISOString(),
+      p_from_b: rB.from.toISOString(),
+      p_to_b: rB.to.toISOString(),
+    }));
+  },
   danh_sach_ca: async (args, rpc, now) => {
     const r = range(args, now);
     const loc = ["all", "attention", "unhandled", "pending"].includes(String(args.loc)) ? String(args.loc) : "all";
@@ -333,6 +367,76 @@ const RUNNERS: Record<string, Runner> = {
       }
     }
     return trim(raw);
+  },
+  canh_bao_bien_lai: async (_args, rpc) => {
+    const menuRaw = (await rpc("menu_overview", {})) as {
+      low_margin_pct?: unknown;
+      items?: unknown[];
+    } | null;
+    const catRaw = await rpc("inv_catalog", {});
+    const threshold = Number(menuRaw?.low_margin_pct ?? 30);
+    const items = Array.isArray(menuRaw?.items) ? menuRaw.items : [];
+    const lowMargin: Record<string, unknown>[] = [];
+    const missingCost: Record<string, unknown>[] = [];
+    for (const item of items) {
+      const it = (item && typeof item === "object" ? item : {}) as {
+        name?: unknown;
+        active?: unknown;
+        is_draft?: unknown;
+        sizes?: unknown[];
+      };
+      if (it.active === false || it.is_draft === true) continue;
+      const sizes = Array.isArray(it.sizes) ? it.sizes : [];
+      for (const sz of sizes) {
+        const s = (sz && typeof sz === "object" ? sz : {}) as {
+          name?: unknown;
+          active?: unknown;
+          price?: unknown;
+          cost?: unknown;
+          cost_known?: unknown;
+          has_recipe?: unknown;
+          sold_week?: unknown;
+        };
+        if (s.active === false) continue;
+        const price = Number(s.price ?? 0);
+        const cost = Number(s.cost ?? 0);
+        if (s.cost_known === true && price > 0) {
+          const marginPct = Math.round(((price - cost) * 1000) / price) / 10;
+          if (marginPct < threshold) {
+            lowMargin.push({
+              ten_mon: it.name,
+              size: s.name,
+              gia_ban: price,
+              gia_von: cost,
+              loi_moi_ly: price - cost,
+              bien_lai_pct: marginPct,
+              ban_tuan: Number(s.sold_week ?? 0),
+            });
+          }
+        } else {
+          missingCost.push({
+            ten_mon: it.name,
+            size: s.name,
+            gia_ban: price,
+            ly_do: s.has_recipe === true ? "thiếu giá vốn nguyên liệu" : "chưa có công thức",
+          });
+        }
+      }
+    }
+    lowMargin.sort((a, b) => Number(a.bien_lai_pct) - Number(b.bien_lai_pct));
+    const catList = Array.isArray(catRaw) ? catRaw : [];
+    const missingIng = catList
+      .filter((r) => (r as { active?: unknown; unit_cost?: unknown } | null)?.active !== false &&
+        (r as { unit_cost?: unknown } | null)?.unit_cost == null)
+      .map((r) => pick(r, ["name", "unit", "menu_item_count"]));
+    return trim({
+      nguong_bien_lai_pct: threshold,
+      so_mon_bien_lai_thap: lowMargin.length,
+      mon_bien_lai_thap: lowMargin.slice(0, 25),
+      so_mon_thieu_gia_von: missingCost.length,
+      mon_thieu_gia_von: missingCost.slice(0, 25),
+      nguyen_lieu_thieu_gia_von: missingIng.slice(0, 25),
+    });
   },
   doi_ngu: async (_args, rpc) => formatTeam(await rpc("team_overview", {})),
   danh_sach_quan: async (_args, rpc) => {

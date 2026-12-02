@@ -8,7 +8,7 @@ import { GHI_CHU, runTool, TOOL_SPECS } from "./tools.ts";
 const ALLOWED_RPCS = new Set([
   "owner_dashboard", "owner_sales_trend", "owner_profit_summary", "owner_shift_list",
   "reconcile_shift", "reconcile_cash", "inv_waste_overview", "inv_catalog", "inv_week_review",
-  "menu_overview", "team_overview", "audit_feed", "my_shops",
+  "menu_overview", "team_overview", "audit_feed", "my_shops", "assistant_period_compare",
 ]);
 const NOW = new Date("2026-12-02T05:00:00Z");
 
@@ -185,4 +185,49 @@ test("kho_va_nguyen_lieu và thuc_don lọc theo tu_khoa", async () => {
   assert.equal(mData.tong_mon, 2);
   assert.equal(mData.so_khop, 1);
   assert.equal(mData.items[0].name, "Cà phê sữa đá");
+});
+
+test("so_sanh_ky mặc định 7 ngày và canh_bao_bien_lai lọc món lãi thấp", async () => {
+  const { rpc, calls } = fakeRpc({ ky_nay: { revenue: 100 }, ky_truoc: { revenue: 80 }, chenh_lech: { revenue_pct: 25 } });
+  const cmp = await runTool("so_sanh_ky", {}, rpc, NOW);
+  assert.equal(calls[0].fn, "assistant_period_compare");
+  assert.equal(cmp.source, "tong_quan");
+
+  const marginRpc = (fn: string) => {
+    if (fn === "menu_overview") {
+      return Promise.resolve({
+        low_margin_pct: 30,
+        items: [
+          {
+            name: "Matcha Latte",
+            active: true,
+            is_draft: false,
+            sizes: [
+              { name: "M", active: true, price: 40000, cost: 32000, cost_known: true, has_recipe: true, sold_week: 12 },
+              { name: "L", active: true, price: 50000, cost: 15000, cost_known: true, has_recipe: true, sold_week: 5 },
+            ],
+          },
+          {
+            name: "Trà sữa mới",
+            active: true,
+            is_draft: false,
+            sizes: [{ name: "M", active: true, price: 35000, cost_known: false, has_recipe: false }],
+          },
+        ],
+      });
+    }
+    return Promise.resolve([{ name: "Bột matcha", unit: "g", active: true, unit_cost: null, menu_item_count: 1 }]);
+  };
+  const margin = await runTool("canh_bao_bien_lai", {}, marginRpc, NOW);
+  const d = margin.du_lieu as {
+    nguong_bien_lai_pct: number;
+    so_mon_bien_lai_thap: number;
+    mon_bien_lai_thap: { ten_mon: string; bien_lai_pct: number }[];
+    so_mon_thieu_gia_von: number;
+  };
+  assert.equal(d.nguong_bien_lai_pct, 30);
+  assert.equal(d.so_mon_bien_lai_thap, 1);
+  assert.equal(d.mon_bien_lai_thap[0].ten_mon, "Matcha Latte");
+  assert.equal(d.mon_bien_lai_thap[0].bien_lai_pct, 20);
+  assert.equal(d.so_mon_thieu_gia_von, 1);
 });

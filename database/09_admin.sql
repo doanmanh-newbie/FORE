@@ -444,6 +444,90 @@ grant execute on function
   assistant_conversations_clear()
 to authenticated;
 
+-- So sánh 2 khoảng ngày kinh doanh (doanh thu, lợi nhuận, số bill, hao hụt + chênh lệch và % tăng/giảm) để AI không tự tính.
+create or replace function assistant_period_compare(
+  p_from_a timestamptz,
+  p_to_a   timestamptz,
+  p_from_b timestamptz,
+  p_to_b   timestamptz
+) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_a      jsonb;
+  v_b      jsonb;
+  v_wa     jsonb;
+  v_wb     jsonb;
+  v_rev_a  bigint;
+  v_rev_b  bigint;
+  v_prof_a bigint;
+  v_prof_b bigint;
+  v_bill_a integer;
+  v_bill_b integer;
+  v_w_a    bigint;
+  v_w_b    bigint;
+  v_da     date;
+  v_ea     date;
+  v_db     date;
+  v_eb     date;
+begin
+  if app_shop_id() is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if p_from_a is null or p_to_a is null or p_to_a <= p_from_a or p_to_a - p_from_a > interval '62 days'
+     or p_from_b is null or p_to_b is null or p_to_b <= p_from_b or p_to_b - p_from_b > interval '62 days' then
+    raise exception 'DATE_RANGE_INVALID';
+  end if;
+
+  v_a := owner_profit_summary(p_from_a, p_to_a);
+  v_b := owner_profit_summary(p_from_b, p_to_b);
+
+  v_da := ((p_from_a at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')::date;
+  v_ea := (((p_to_a - interval '1 second') at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')::date;
+  v_db := ((p_from_b at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')::date;
+  v_eb := (((p_to_b - interval '1 second') at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')::date;
+
+  v_wa := inv_waste_overview(v_da, greatest(v_da, v_ea));
+  v_wb := inv_waste_overview(v_db, greatest(v_db, v_eb));
+
+  v_rev_a  := coalesce((v_a ->> 'revenue')::bigint, 0);
+  v_rev_b  := coalesce((v_b ->> 'revenue')::bigint, 0);
+  v_prof_a := case when v_a ->> 'status' = 'ok' then (v_a ->> 'profit')::bigint end;
+  v_prof_b := case when v_b ->> 'status' = 'ok' then (v_b ->> 'profit')::bigint end;
+  v_bill_a := coalesce((v_a ->> 'bill_count')::integer, 0);
+  v_bill_b := coalesce((v_b ->> 'bill_count')::integer, 0);
+  v_w_a    := coalesce((v_wa ->> 'total_value')::bigint, 0);
+  v_w_b    := coalesce((v_wb ->> 'total_value')::bigint, 0);
+
+  return jsonb_build_object(
+    'ky_nay', jsonb_build_object(
+      'tu', v_da, 'den', v_ea,
+      'revenue', v_rev_a,
+      'profit', v_prof_a,
+      'profit_status', v_a ->> 'status',
+      'bill_count', v_bill_a,
+      'waste_value', v_w_a
+    ),
+    'ky_truoc', jsonb_build_object(
+      'tu', v_db, 'den', v_eb,
+      'revenue', v_rev_b,
+      'profit', v_prof_b,
+      'profit_status', v_b ->> 'status',
+      'bill_count', v_bill_b,
+      'waste_value', v_w_b
+    ),
+    'chenh_lech', jsonb_build_object(
+      'revenue_diff', v_rev_a - v_rev_b,
+      'revenue_pct', case when v_rev_b > 0 then round(((v_rev_a - v_rev_b)::numeric * 100.0) / v_rev_b::numeric, 1) end,
+      'profit_diff', case when v_prof_a is not null and v_prof_b is not null then v_prof_a - v_prof_b end,
+      'profit_pct', case when v_prof_a is not null and v_prof_b is not null and v_prof_b > 0
+                         then round(((v_prof_a - v_prof_b)::numeric * 100.0) / v_prof_b::numeric, 1) end,
+      'bill_diff', v_bill_a - v_bill_b,
+      'waste_diff', v_w_a - v_w_b,
+      'waste_pct', case when v_w_b > 0 then round(((v_w_a - v_w_b)::numeric * 100.0) / v_w_b::numeric, 1) end
+    )
+  );
+end $$;
+revoke all on function assistant_period_compare(timestamptz, timestamptz, timestamptz, timestamptz) from public, anon;
+grant execute on function assistant_period_compare(timestamptz, timestamptz, timestamptz, timestamptz) to authenticated;
+
 -- Ghi IP + user agent sau khi đăng nhập. IP lấy từ header x-forwarded-for do PostgREST chuyển vào
 -- (phần tử đầu tiên là IP của máy khách); app không truyền IP nên không tự khai sai được.
 create or replace function record_login() returns void
