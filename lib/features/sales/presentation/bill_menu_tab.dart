@@ -146,61 +146,86 @@ class _MenuTab extends StatelessWidget {
       );
     }
     final items = c.visibleMenu;
-    return LazyListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      children: [
-        TextField(
-          onChanged: c.setQuery,
-          decoration: InputDecoration(
-            hintText: 'Tìm món',
-            prefixIcon:
-                Icon(Icons.search_rounded, color: AppColors.textSecondary),
+    return LayoutBuilder(builder: (context, constraints) {
+      // Lưới ô: càng rộng càng nhiều cột, tối thiểu 2 cột trên điện thoại.
+      const gap = 10.0;
+      // Chia hàng ngay trong danh sách để vẫn dựng lười với thực đơn dài.
+      final cols = TileGrid.columnsFor(constraints.maxWidth - 32);
+      final rows = <List<MenuItemEntry>>[
+        for (var i = 0; i < items.length; i += cols)
+          items.sublist(i, (i + cols).clamp(0, items.length)),
+      ];
+      return LazyListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          TextField(
+            onChanged: c.setQuery,
+            decoration: InputDecoration(
+              hintText: 'Tìm món',
+              isDense: true,
+              prefixIcon:
+                  Icon(Icons.search_rounded, color: AppColors.textSecondary),
+            ),
           ),
-        ),
-        if (c.groups.length > 1) ...[
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 40,
-            child: LazyListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                _GroupChip(
-                    label: 'Tất cả',
-                    selected: c.selectedGroup == null,
-                    onTap: () => c.selectGroup(null)),
-                for (final g in c.groups)
+          if (c.groups.length > 1) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 38,
+              child: LazyListView(
+                scrollDirection: Axis.horizontal,
+                children: [
                   _GroupChip(
-                      label: g,
-                      selected: c.selectedGroup == g,
-                      onTap: () => c.selectGroup(g)),
-              ],
+                      label: 'Tất cả',
+                      selected: c.selectedGroup == null,
+                      onTap: () => c.selectGroup(null)),
+                  for (final g in c.groups)
+                    _GroupChip(
+                        label: g,
+                        selected: c.selectedGroup == g,
+                        onTap: () => c.selectGroup(g)),
+                ],
+              ),
             ),
-          ),
-        ],
-        const SizedBox(height: 14),
-        if (c.menu.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text(
-              'Thực đơn đang trống. Chủ quán cần thêm món trước.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.body,
-            ),
-          )
-        else if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text('Không có món nào khớp.',
-                textAlign: TextAlign.center, style: AppTextStyles.body),
-          )
-        else
-          for (final item in items)
+          ],
+          const SizedBox(height: 12),
+          if (c.menu.isEmpty)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _MenuItemCard(item: item, controller: c),
-            ),
-      ],
-    );
+              padding: const EdgeInsets.all(32),
+              child: Text(
+                'Thực đơn đang trống. Chủ quán cần thêm món trước.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body,
+              ),
+            )
+          else if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text('Không có món nào khớp.',
+                  textAlign: TextAlign.center, style: AppTextStyles.body),
+            )
+          else
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: gap),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < cols; i++) ...[
+                        if (i > 0) const SizedBox(width: gap),
+                        Expanded(
+                          child: i < row.length
+                              ? _MenuItemTile(item: row[i], controller: c)
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+        ],
+      );
+    });
   }
 }
 
@@ -241,48 +266,153 @@ class _GroupChip extends StatelessWidget {
       );
 }
 
-class _MenuItemCard extends StatelessWidget {
-  const _MenuItemCard({required this.item, required this.controller});
+/// Ô món gọn dạng lưới: chạm vào size để thêm 1, nút "−" để bớt.
+class _MenuItemTile extends StatelessWidget {
+  const _MenuItemTile({required this.item, required this.controller});
 
   final MenuItemEntry item;
   final BillController controller;
 
   @override
-  Widget build(BuildContext context) => ForeCard(
-        radius: 20,
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(item.name, style: AppTextStyles.title),
-            if (item.group != null)
-              Text(item.group!, style: AppTextStyles.caption),
-            const SizedBox(height: 4),
-            for (final size in item.sizes)
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final total =
+        item.sizes.fold<int>(0, (n, s) => n + controller.cartQty(s.id));
+    return AnimatedContainer(
+      duration: Motion.of(context, const Duration(milliseconds: 160)),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: total > 0 ? AppColors.brand : AppColors.cardBorder,
+          width: total > 0 ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(item.name,
+              style: AppTextStyles.bodyStrong,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
+          const Spacer(),
+          for (final size in item.sizes)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _SizeAddButton(
+                label: item.sizes.length > 1 || size.name.isNotEmpty
+                    ? size.name
+                    : '',
+                price: size.price,
+                qty: controller.cartQty(size.id),
+                max: controller.maxLineQty,
+                onChanged: (q) => controller.setCartQty(size.id, q),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Một size trong ô món: chạm cả nút để +1; khi đã chọn hiện "×n" và nút "−".
+class _SizeAddButton extends StatelessWidget {
+  const _SizeAddButton({
+    required this.label,
+    required this.price,
+    required this.qty,
+    required this.max,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int price;
+  final int qty;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = qty > 0;
+    final fg = active ? AppColors.white : AppColors.brand;
+    final radius = BorderRadius.circular(10);
+    return Row(
+      children: [
+        if (active) ...[
+          Semantics(
+            label: 'Giảm',
+            button: true,
+            excludeSemantics: true,
+            child: Material(
+              color: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: BorderSide(color: AppColors.border),
+              ),
+              child: InkWell(
+                borderRadius: radius,
+                onTap: () => onChanged(qty - 1),
+                child: SizedBox(
+                  width: 36,
+                  height: 40,
+                  child: Icon(Icons.remove_rounded,
+                      size: 18, color: AppColors.ink),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          child: Semantics(
+            label: 'Tăng',
+            hint: '${label.isEmpty ? '' : '$label · '}${formatVnd(price)}',
+            value: active ? '$qty' : null,
+            button: true,
+            excludeSemantics: true,
+            child: Material(
+              color: active ? AppColors.brand : AppColors.tint,
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: qty >= max ? null : () => onChanged(qty + 1),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    height: 40,
+                    child: Row(
                       children: [
-                        if (item.sizes.length > 1 || size.name.isNotEmpty)
-                          Text(size.name, style: AppTextStyles.bodyStrong),
-                        Text(formatVnd(size.price),
-                            style: AppTextStyles.bodyStrong
-                                .copyWith(color: AppColors.brandAccent)),
+                        // Đã chọn: nút hẹp hơn (có "−"), chỉ cần size và số lượng.
+                        Expanded(
+                          child: Text(
+                            active
+                                ? label
+                                : [if (label.isNotEmpty) label, formatVnd(price)]
+                                    .join('  '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: AppFontSizes.s14,
+                                fontWeight: FontWeight.w700,
+                                color: fg),
+                          ),
+                        ),
+                        Text(active ? '×$qty' : '+',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: AppFontSizes.s16,
+                                color: fg)),
                       ],
                     ),
                   ),
-                  QtyStepper(
-                    value: controller.cartQty(size.id),
-                    max: controller.maxLineQty,
-                    onChanged: (q) => controller.setCartQty(size.id, q),
-                  ),
-                ],
+                ),
               ),
-          ],
+            ),
+          ),
         ),
-      );
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------- tab "Bill"

@@ -124,23 +124,51 @@ class _RecipeEditorPageState extends State<RecipeEditorPage> {
       if (catalog == null) return;
     }
     if (!mounted) return;
-    final picked = await openMenuPage<DraftRecipeLine>(
+    final picked = await openMenuPage<List<DraftRecipeLine>>(
       context,
       IngredientPickerPage(
         sizeName: _size.name,
         existing: _lines,
+        multi: true,
       ),
     );
     if (picked == null || !mounted) return;
     setState(() {
       final lines = _lines;
-      final i = lines.indexWhere((l) => l.ingredientId == picked.ingredientId);
-      if (i >= 0) {
-        lines[i] = picked;
-      } else {
-        lines.add(picked);
+      for (final p in picked) {
+        final i = lines.indexWhere((l) => l.ingredientId == p.ingredientId);
+        if (i >= 0) {
+          lines[i] = p;
+        } else {
+          lines.add(p);
+        }
       }
     });
+  }
+
+  /// Chép nguyên liệu (kèm lượng) từ size khác sang size đang soạn, rồi sửa lượng cho hợp.
+  Future<void> _copyFrom(SizeDetail source) async {
+    final from = _drafts[source.id]!;
+    if (_lines.isNotEmpty) {
+      final ok = await confirmSheet(
+        context,
+        title: 'Thay công thức size ${_size.name}?',
+        message:
+            '${_lines.length} nguyên liệu đang soạn cho size ${_size.name} sẽ được thay bằng ${from.length} nguyên liệu của size ${source.name}. Bạn vẫn sửa lượng được trước khi lưu.',
+        confirmLabel: 'Chép từ size ${source.name}',
+        cancelLabel: 'Giữ nguyên',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() {
+      _lines
+        ..clear()
+        ..addAll(from);
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            'Đã chép ${from.length} nguyên liệu từ size ${source.name}. Chỉnh lại lượng cho size ${_size.name}.')));
   }
 
   Future<void> _review() async {
@@ -262,10 +290,22 @@ class _RecipeEditorPageState extends State<RecipeEditorPage> {
                     onQty: (q) => setState(() => lines[i] = lines[i].withQty(q)),
                     onRemove: () => setState(() => lines.removeAt(i)),
                   ),
-                TextButton.icon(
-                  onPressed: _addIngredient,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Thêm nguyên liệu'),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _addIngredient,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Thêm nguyên liệu'),
+                    ),
+                    for (final s in _sizes)
+                      if (s.id != size.id && _drafts[s.id]!.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () => _copyFrom(s),
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          label: Text('Chép từ size ${s.name}'),
+                        ),
+                  ],
                 ),
               ],
             ),
@@ -405,9 +445,13 @@ class IngredientPickerPage extends StatefulWidget {
     required this.sizeName,
     required this.existing,
     this.purpose,
+    this.multi = false,
   });
 
   final String sizeName;
+
+  /// Chọn nhiều nguyên liệu cùng lúc; trả về `List<DraftRecipeLine>` thay vì một dòng.
+  final bool multi;
 
   /// Thay cho "Cho size X" ở dòng phụ đề (dùng khi chọn nguyên liệu cho topping/tùy chọn).
   final String? purpose;
@@ -421,8 +465,9 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
   IngredientCatalog? _catalog;
   Object? _error;
   String _query = '';
-  IngredientInfo? _selected;
-  final _qty = TextEditingController();
+  /// Nguyên liệu đang chọn, theo thứ tự bấm; mỗi cái một ô nhập lượng.
+  final Map<String, IngredientInfo> _picked = {};
+  final Map<String, TextEditingController> _qtys = {};
 
   @override
   void initState() {
@@ -432,9 +477,21 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
 
   @override
   void dispose() {
-    _qty.dispose();
+    for (final c in _qtys.values) {
+      c.dispose();
+    }
     super.dispose();
   }
+
+  int _qtyOf(String id) => int.tryParse(_qtys[id]?.text.trim() ?? '') ?? 0;
+
+  DraftRecipeLine _lineOf(IngredientInfo info) => DraftRecipeLine(
+        ingredientId: info.id,
+        name: info.name,
+        unit: info.unit,
+        qty: _qtyOf(info.id),
+        unitCost: info.unitCost,
+      );
 
   Future<void> _load() async {
     setState(() => _error = null);
@@ -455,9 +512,24 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
 
   void _select(IngredientInfo info) {
     setState(() {
-      _selected = info;
+      if (_picked.containsKey(info.id)) {
+        // Chế độ nhiều: bấm lại để bỏ chọn.
+        if (widget.multi) {
+          _picked.remove(info.id);
+          _qtys.remove(info.id)?.dispose();
+        }
+        return;
+      }
+      if (!widget.multi) {
+        _picked.clear();
+        for (final c in _qtys.values) {
+          c.dispose();
+        }
+        _qtys.clear();
+      }
+      _picked[info.id] = info;
       final old = _existingFor(info.id);
-      _qty.text = old == null ? '' : '${old.qty}';
+      _qtys[info.id] = TextEditingController(text: old == null ? '' : '${old.qty}');
     });
   }
 
@@ -505,8 +577,8 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
     if (ok == true && mounted) await _load();
     if (!mounted) return;
     final updated = _catalog?.items.where((i) => i.id == info.id);
-    if (updated != null && updated.isNotEmpty && _selected?.id == info.id) {
-      setState(() => _selected = updated.first);
+    if (updated != null && updated.isNotEmpty && _picked.containsKey(info.id)) {
+      setState(() => _picked[info.id] = updated.first);
     }
   }
 
@@ -520,28 +592,36 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
             for (final i in catalog.items)
               if (q.isEmpty || foldVietnamese(i.name).contains(q)) i,
           ];
-    final selected = _selected;
-    final qty = int.tryParse(_qty.text.trim()) ?? 0;
-    final cost = selected?.unitCost;
+    final picked = _picked.values.toList();
+    final missing = picked.where((i) => _qtyOf(i.id) <= 0).length;
+    final ready = picked.isNotEmpty && missing == 0;
+    final lines = [for (final i in picked) _lineOf(i)];
+    final total = draftCost(lines);
+
+    String label;
+    if (picked.isEmpty) {
+      label = widget.multi ? 'Chọn nguyên liệu (chọn được nhiều)' : 'Chọn một nguyên liệu';
+    } else if (!ready) {
+      label = widget.multi && picked.length > 1
+          ? 'Nhập lượng cho $missing nguyên liệu'
+          : 'Nhập lượng dùng';
+    } else if (widget.multi) {
+      label = 'Thêm ${picked.length} nguyên liệu${total == null ? '' : ' · ${formatVnd(total)}'}';
+    } else {
+      final l = lines.first;
+      label =
+          'Dùng ${l.name.toLowerCase()} · ${l.qty} ${menuUnitLabel(l.unit)}${l.lineCost == null ? '' : ' · ${formatVnd(l.lineCost!)}'}';
+    }
 
     return MenuPage(
       title: 'Chọn nguyên liệu',
       subtitle: 'Kho nguyên liệu · ${menuShopName(context)} · ${widget.purpose ?? 'Cho size ${widget.sizeName}'}',
       primary: MenuPrimaryButton(
-        label: selected == null
-            ? 'Chọn một nguyên liệu'
-            : qty <= 0
-                ? 'Nhập lượng dùng'
-                : 'Dùng ${selected.name.toLowerCase()} · $qty ${menuUnitLabel(selected.unit)}${cost == null ? '' : ' · ${formatVnd((qty * cost).round())}'}',
-        onPressed: selected == null || qty <= 0
+        label: label,
+        onPressed: !ready
             ? null
-            : () => Navigator.of(context).pop(DraftRecipeLine(
-                  ingredientId: selected.id,
-                  name: selected.name,
-                  unit: selected.unit,
-                  qty: qty,
-                  unitCost: selected.unitCost,
-                )),
+            : () => Navigator.of(context)
+                .pop(widget.multi ? lines : lines.first),
       ),
       children: [
         TextField(
@@ -578,11 +658,14 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
           for (final info in items)
             MenuCard(
               onTap: () => _select(info),
-              borderColor: selected?.id == info.id ? AppColors.brand : AppColors.cardBorder,
-              child: Row(
+              borderColor: _picked.containsKey(info.id) ? AppColors.brand : AppColors.cardBorder,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+              Row(
                 children: [
                   Icon(
-                    selected?.id == info.id
+                    _picked.containsKey(info.id)
                         ? Icons.check_box_rounded
                         : Icons.check_box_outline_blank_rounded,
                     color: AppColors.brand,
@@ -616,46 +699,27 @@ class _IngredientPickerPageState extends State<IngredientPickerPage> {
                     ),
                 ],
               ),
-            ),
-          if (selected != null)
-            MenuCard(
-              color: AppColors.surface,
-              borderColor: AppColors.brand,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(child: Text(selected.name, style: AppTextStyles.cardTitle)),
-                      Text(
-                        cost == null
-                            ? 'Chưa có giá'
-                            : '${formatUnitCost(cost)}/${menuUnitLabel(selected.unit)}',
-                        style: AppTextStyles.caption,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _qty,
+              if (_picked.containsKey(info.id))
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: TextField(
+                    key: ValueKey('qty_${info.id}'),
+                    controller: _qtys[info.id],
                     autofocus: true,
                     keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(6),
                     ],
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      labelText: 'Lượng dùng (${menuUnitLabel(selected.unit)})',
-                      helperText:
-                          'Nhập số nguyên lớn hơn 0 theo ${menuUnitLabel(selected.unit)}.',
+                      isDense: true,
+                      labelText: 'Lượng dùng (${menuUnitLabel(info.unit)})',
+                      suffixText: menuUnitLabel(info.unit),
                     ),
                   ),
-                  if (cost == null)
-                    TextButton(
-                      onPressed: () => _setCost(selected),
-                      child: const Text('Nhập giá vốn nguyên liệu này'),
-                    ),
+                ),
                 ],
               ),
             ),

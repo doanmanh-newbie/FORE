@@ -74,11 +74,15 @@ class SupabaseMenuImageService implements MenuImageService {
     required String itemId,
     required PickedMenuImage image,
   }) async {
-    final path = '$shopId/$itemId-${DateTime.now().millisecondsSinceEpoch}.jpg';
+    // Ảnh đã cắt trong app là PNG; ảnh gốc từ máy chọn giữ JPEG.
+    final png = image.name.toLowerCase().endsWith('.png');
+    final path =
+        '$shopId/$itemId-${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
     await _client.storage.from(bucket).uploadBinary(
           path,
           image.bytes,
-          fileOptions: const FileOptions(contentType: 'image/jpeg'),
+          fileOptions:
+              FileOptions(contentType: png ? 'image/png' : 'image/jpeg'),
         );
     return path;
   }

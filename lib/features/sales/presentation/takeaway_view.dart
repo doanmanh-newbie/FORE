@@ -13,6 +13,7 @@ import '../../../core/widgets/fore_card.dart';
 import '../../../core/widgets/ops_icon.dart';
 import '../../../core/widgets/notify.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../../core/widgets/tile_grid.dart';
 import '../application/takeaway_controller.dart';
 import '../domain/sales_models.dart';
 
@@ -36,7 +37,7 @@ class TakeawayView extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext viewContext) => ListenableBuilder(
         listenable: takeaway,
         builder: (context, _) {
           final c = takeaway;
@@ -56,12 +57,16 @@ class TakeawayView extends StatelessWidget {
               onRetry: c.load,
             );
           }
+          return LayoutBuilder(builder: (context, constraints) {
+          // Lưới ô: 2 đơn cạnh nhau trên điện thoại, nhiều hơn trên máy tính bảng.
+          final cols = TileGrid.columnsFor(constraints.maxWidth - 32);
+          final rowCount = (c.orders.length + cols - 1) ~/ cols;
           return RefreshIndicator(
             onRefresh: c.load,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-              itemCount: c.orders.isEmpty ? 2 : c.orders.length + 1,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              itemCount: c.orders.isEmpty ? 2 : rowCount + 1,
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return Padding(
@@ -86,7 +91,10 @@ class TakeawayView extends StatelessWidget {
                           icon: Icons.add_rounded,
                           expand: false,
                           height: 48,
-                          onPressed: c.busy ? null : () => _create(context),
+                          // Dùng context của cả màn, KHÔNG phải của nút: khi danh sách đang rỗng, tải lại
+                          // sau khi tạo đơn thay nó bằng vòng xoay và gỡ nút khỏi cây giao diện,
+                          // nên context của nút hết hiệu lực trước khi kịp mở màn gọi món.
+                          onPressed: c.busy ? null : () => _create(viewContext),
                         ),
                       ],
                     ),
@@ -103,21 +111,39 @@ class TakeawayView extends StatelessWidget {
                     ),
                   );
                 }
-                final order = c.orders[index - 1];
+                final start = (index - 1) * cols;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _OrderCard(
-                    order: order,
-                    servingLabel: servingLabel,
-                    longest: c.isLongestWaiting(order),
-                    busy: c.busy,
-                    onOpen: () => onOpenBill(order.billId),
-                    onDone: () => guarded(context, () => c.markDone(order)),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < cols; i++) ...[
+                          if (i > 0) const SizedBox(width: 10),
+                          Expanded(
+                            child: start + i < c.orders.length
+                                ? _OrderCard(
+                                    order: c.orders[start + i],
+                                    servingLabel: servingLabel,
+                                    longest:
+                                        c.isLongestWaiting(c.orders[start + i]),
+                                    busy: c.busy,
+                                    onOpen: () => onOpenBill(
+                                        c.orders[start + i].billId),
+                                    onDone: () => guarded(context,
+                                        () => c.markDone(c.orders[start + i])),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 );
               },
             ),
           );
+          });
         },
       );
 }
@@ -145,88 +171,78 @@ class _OrderCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: 'Mở đơn mang đi ${formatBillNo(order.billNo)}',
+      // Ô gọn trong lưới: giờ + số bill, món (tối đa 3 dòng), trạng thái, nút ở đáy.
       child: ForeCard(
         onTap: onOpen,
-        radius: 22,
-        padding: const EdgeInsets.all(18),
+        radius: 18,
+        padding: const EdgeInsets.all(12),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                ForeIconBadge(
-                  icon: Icons.shopping_bag_outlined,
-                  size: 36,
-                  background: AppColors.accentTint,
-                ),
                 Text(
                   formatClock(order.openedAt),
                   style: TextStyle(
-                      fontSize: AppFontSizes.s22,
+                      fontSize: AppFontSizes.s18,
                       fontWeight: FontWeight.w700,
                       color: AppColors.ink),
                 ),
-                Text(formatBillNo(order.billNo),
-                    style: AppTextStyles.captionStrong),
-                if (longest)
-                  const StatusChip(
-                    label: 'Chờ lâu nhất',
-                    severity: StatusSeverity.attention,
-                    compact: true,
-                  ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(formatBillNo(order.billNo),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.captionStrong),
+                ),
               ],
             ),
-            const SizedBox(height: 10),
+            if (longest) ...[
+              const SizedBox(height: 4),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: StatusChip(
+                  label: 'Chờ lâu nhất',
+                  severity: StatusSeverity.attention,
+                  compact: true,
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
             Text(
               order.items.isEmpty
                   ? 'Chưa có món'
                   : '${formatServings(order.portions, servingLabel)} · ${order.items}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: AppFontSizes.s15,
+                  fontSize: AppFontSizes.s14,
                   color: AppColors.textPrimary,
-                  height: 1.4),
+                  height: 1.35),
             ),
-            const SizedBox(height: 14),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    StatusChip(
-                      label: order.isPaid ? 'Đã thu tiền' : 'Chưa thu tiền',
-                      severity: order.isPaid
-                          ? StatusSeverity.healthy
-                          : StatusSeverity.neutral,
-                      compact: true,
-                    ),
-                    Text('Chờ ${formatWait(waited)}',
-                        style: AppTextStyles.caption),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // Nút phụ (nền rêu nhạt): mỗi thẻ một nút, không tranh với "Tạo đơn".
-                // Đơn chưa thu tiền thì phải thu trước: nếu cho bấm "Xong", đơn biến mất
-                // khỏi danh sách mà bill vẫn mở và chặn đóng ca.
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: ForeButton(
-                    label: order.isPaid ? 'Xong' : 'Thu tiền',
-                    icon: order.isPaid
-                        ? Icons.check_rounded
-                        : Icons.payments_outlined,
-                    variant: ForeButtonVariant.tonal,
-                    expand: false,
-                    height: 48,
-                    onPressed: busy ? null : (order.isPaid ? onDone : onOpen),
-                  ),
-                ),
-              ],
+            const Spacer(),
+            const SizedBox(height: 8),
+            Text(
+              '${order.isPaid ? 'Đã thu tiền' : 'Chưa thu tiền'} · Chờ ${formatWait(waited)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                  color: order.isPaid ? AppColors.statusOk : null,
+                  fontWeight: order.isPaid ? FontWeight.w600 : null),
+            ),
+            const SizedBox(height: 6),
+            // Đơn chưa thu tiền thì phải thu trước: nếu cho bấm "Xong", đơn biến mất
+            // khỏi danh sách mà bill vẫn mở và chặn đóng ca.
+            ForeButton(
+              label: order.isPaid ? 'Xong' : 'Thu tiền',
+              icon: order.isPaid
+                  ? Icons.check_rounded
+                  : Icons.payments_outlined,
+              variant: ForeButtonVariant.tonal,
+              height: 44,
+              onPressed: busy ? null : (order.isPaid ? onDone : onOpen),
             ),
           ],
         ),

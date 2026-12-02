@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/tile_grid.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/design/app_sheet.dart';
@@ -75,11 +76,11 @@ class _WasteEntryScreenState extends State<WasteEntryScreen> {
         title: 'Chọn nguyên liệu',
         child: SizedBox(
           height: MediaQuery.sizeOf(ctx).height * 0.5,
-          child: LazyListView(children: [
+          child: PickTileGrid(items: [
             for (final i in _items)
-              ListTile(
-                title: Text(i.name),
-                subtitle: Text(i.group ?? 'Khác'),
+              PickTileData(
+                title: i.name,
+                subtitle: i.group ?? 'Khác',
                 onTap: () => Navigator.pop(ctx, i),
               ),
           ]),

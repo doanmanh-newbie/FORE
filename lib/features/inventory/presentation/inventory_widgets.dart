@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/tile_grid.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -86,25 +87,15 @@ class _PickerListState extends State<_PickerList> {
               ? Center(
                   child: Text('Không có nguyên liệu nào khớp.',
                       style: AppTextStyles.body))
-              : ListView.separated(
-                  itemCount: shown.length,
-                  separatorBuilder: (_, __) => const Divider(),
-                  itemBuilder: (_, i) {
-                    final o = shown[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        o.name,
-                        style: TextStyle(
-                            fontWeight: o.important
-                                ? FontWeight.w700
-                                : FontWeight.w500),
-                      ),
-                      subtitle: Text(o.unitLabel, style: AppTextStyles.caption),
+              : PickTileGrid(items: [
+                  for (final o in shown)
+                    PickTileData(
+                      title: o.name,
+                      subtitle: o.unitLabel,
+                      strong: o.important,
                       onTap: () => Navigator.of(context).pop(o),
-                    );
-                  },
-                ),
+                    ),
+                ]),
         ),
       ],
     );

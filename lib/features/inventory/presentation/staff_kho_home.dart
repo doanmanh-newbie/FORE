@@ -16,6 +16,7 @@ import 'kho_widgets.dart';
 import 'purchase_screens.dart';
 import 'waste_screens.dart';
 import '../../../core/widgets/lazy_list_view.dart';
+import '../../../core/widgets/tile_grid.dart';
 
 /// Tab Kho của nhân viên trong ca: việc cần làm, KHÔNG có số tồn hay giá (đếm mù).
 /// Giữ nguyên hai lối đếm mở ca / đóng ca của luồng đối soát.
@@ -86,31 +87,35 @@ class _StaffKhoHomeState extends State<StaffKhoHome> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                _ActionTile(
-                  icon: Icons.local_shipping_outlined,
-                  title: 'Nhập hàng nhanh',
-                  subtitle: 'Ghi đúng lượng nhận. Giá do chủ bổ sung sau',
-                  onTap: () => _go(const PoFormScreen(isOwner: false)),
-                ),
-                _ActionTile(
-                  icon: Icons.delete_outline_rounded,
-                  title: 'Ghi hao hụt',
-                  subtitle: 'Hết hạn, đổ vỡ, căn chỉnh máy…',
-                  onTap: () => _go(const WasteEntryScreen()),
-                ),
+                TileGrid(children: [
+                  _ActionTile(
+                    icon: Icons.local_shipping_outlined,
+                    title: 'Nhập hàng nhanh',
+                    subtitle: 'Ghi đúng lượng nhận. Giá do chủ bổ sung sau',
+                    onTap: () => _go(const PoFormScreen(isOwner: false)),
+                  ),
+                  _ActionTile(
+                    icon: Icons.delete_outline_rounded,
+                    title: 'Ghi hao hụt',
+                    subtitle: 'Hết hạn, đổ vỡ, căn chỉnh máy…',
+                    onTap: () => _go(const WasteEntryScreen()),
+                  ),
+                ]),
                 const KhoSectionTitle('Đếm kho theo ca'),
-                _ActionTile(
-                  icon: Icons.wb_sunny_outlined,
-                  title: 'Đếm kho đầu ca',
-                  subtitle: 'Làm khi vừa mở ca',
-                  onTap: () => widget.onCount(CountKind.open),
-                ),
-                _ActionTile(
-                  icon: Icons.nightlight_outlined,
-                  title: 'Đếm kho cuối ca',
-                  subtitle: 'Làm trước khi đóng ca',
-                  onTap: () => widget.onCount(CountKind.close),
-                ),
+                TileGrid(children: [
+                  _ActionTile(
+                    icon: Icons.wb_sunny_outlined,
+                    title: 'Đếm kho đầu ca',
+                    subtitle: 'Làm khi vừa mở ca',
+                    onTap: () => widget.onCount(CountKind.open),
+                  ),
+                  _ActionTile(
+                    icon: Icons.nightlight_outlined,
+                    title: 'Đếm kho cuối ca',
+                    subtitle: 'Làm trước khi đóng ca',
+                    onTap: () => widget.onCount(CountKind.close),
+                  ),
+                ]),
               ],
             ),
           );
@@ -132,37 +137,31 @@ class _ActionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: KhoCard(
-          onTap: onTap,
-          child: Row(children: [
+  // Ô dọc trong lưới 2 cột: biểu tượng, tên việc, mô tả ngắn.
+  Widget build(BuildContext context) => KhoCard(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             DecoratedBox(
               decoration: BoxDecoration(
                 color: AppColors.navIndicator,
                 borderRadius: BorderRadius.circular(AppSizes.radiusTile),
               ),
               child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Icon(icon,
-                    color: AppColors.brand),
+                width: 40,
+                height: 40,
+                child: Icon(icon, color: AppColors.brand),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppTextStyles.cardTitle),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AppTextStyles.caption),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded,
-                color: AppColors.brand),
-          ]),
+            const SizedBox(height: 10),
+            Text(title, style: AppTextStyles.cardTitle),
+            const SizedBox(height: 2),
+            Text(subtitle,
+                style: AppTextStyles.caption,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+          ],
         ),
       );
 }

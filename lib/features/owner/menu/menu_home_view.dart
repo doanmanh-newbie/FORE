@@ -7,6 +7,7 @@ import '../../../core/design/typography.dart';
 import '../../../core/format.dart';
 import '../../../core/widgets/fore_card.dart' show ForeIconBadge;
 import '../../../core/widgets/status_chip.dart';
+import '../../../core/widgets/tile_grid.dart';
 import 'menu_category_views.dart';
 import 'menu_detail_view.dart';
 import 'menu_filter_view.dart';
@@ -263,16 +264,23 @@ class _MenuHomeViewState extends State<MenuHomeView> {
                       ],
                     ),
                   ),
-                  for (final item in items)
-                    _ItemCard(
-                      item: item,
-                      lowMarginPct: data.lowMarginPct,
-                      weekLabelText: weekLabel(data.weekFrom, data.weekTo),
-                      readOnly: offline,
-                      onToggle: (v) => _toggle(store, item, v),
-                      onOpen: () => openMenuPage<void>(
-                          context, MenuDetailPage(itemId: item.id)),
-                    ),
+                  // Lưới ô vuông: ảnh to, nhiều món trên một màn, ít phải cuộn.
+                  TileGrid(
+                    runGap: 0,
+                    minTileWidth: 165,
+                    children: [
+                      for (final item in items)
+                        _ItemCard(
+                          item: item,
+                          lowMarginPct: data.lowMarginPct,
+                          weekLabelText: weekLabel(data.weekFrom, data.weekTo),
+                          readOnly: offline,
+                          onToggle: (v) => _toggle(store, item, v),
+                          onOpen: () => openMenuPage<void>(
+                              context, MenuDetailPage(itemId: item.id)),
+                        ),
+                    ],
+                  ),
                   if (searching)
                     MenuCard(
                       onTap: () {
@@ -626,41 +634,51 @@ class _ItemCard extends StatelessWidget {
       ));
     }
 
+    // Ô vuông: ảnh to phía trên, tên + giá + trạng thái công thức, công tắc bán ở đáy.
+    final selling = item.status == MenuItemStatus.selling;
     return MenuCard(
       onTap: onOpen,
-      child: Row(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MenuThumb(path: item.imagePath, size: 56),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name, style: AppTextStyles.cardTitle),
-                const SizedBox(height: 2),
-                ...lines,
-              ],
+          AspectRatio(
+            aspectRatio: 1,
+            child: Opacity(
+              opacity: draft || selling ? 1 : 0.55,
+              child: MenuThumb(path: item.imagePath, size: null),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(height: 8),
+          Text(item.name,
+              style: AppTextStyles.cardTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          ...lines,
+          const Spacer(),
+          const SizedBox(height: 4),
           if (draft)
-            const StatusChip(
-                label: 'Bản nháp',
-                severity: StatusSeverity.neutral,
-                compact: true)
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: StatusChip(
+                  label: 'Bản nháp',
+                  severity: StatusSeverity.neutral,
+                  compact: true),
+            )
           else
-            Column(
-              mainAxisSize: MainAxisSize.min,
+            Row(
               children: [
-                Switch(
-                  value: item.status == MenuItemStatus.selling,
-                  onChanged: readOnly ? null : onToggle,
+                Expanded(
+                  child: Text(
+                    selling ? 'Đang bán' : 'Ngừng bán',
+                    style: AppTextStyles.micro,
+                  ),
                 ),
-                Text(
-                  item.status == MenuItemStatus.selling
-                      ? 'Đang bán'
-                      : 'Ngừng bán',
-                  style: AppTextStyles.micro,
+                Switch(
+                  value: selling,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: readOnly ? null : onToggle,
                 ),
               ],
             ),

@@ -25,7 +25,7 @@ void main() {
   testWidgets('hiện danh sách món và nút quản lý danh mục', (tester) async {
     await _pump(tester, FakeMenuRepository());
     expect(find.text('QA-Trà'), findsOneWidget);
-    expect(find.text('Trà đào'), findsOneWidget);
+    expect(find.text('Trà đào'), findsWidgets); // ô món + thẻ "Cần chăm sóc"
     expect(find.text('Quản lý danh mục'), findsOneWidget);
   });
 

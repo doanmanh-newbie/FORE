@@ -21,7 +21,7 @@ import '../../../core/widgets/money_field.dart';
 import '../../../core/widgets/notify.dart';
 import '../../../core/widgets/pill_segmented.dart';
 import '../../../core/widgets/pressable_scale.dart';
-import '../../../core/widgets/qty_stepper.dart';
+import '../../../core/widgets/tile_grid.dart';
 import '../application/bill_controller.dart';
 import '../domain/sales_models.dart';
 import '../domain/sales_repository.dart';

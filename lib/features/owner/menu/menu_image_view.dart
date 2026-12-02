@@ -1,6 +1,8 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/permissions/app_permissions.dart';
@@ -18,7 +20,9 @@ class MenuThumb extends StatelessWidget {
   const MenuThumb({super.key, required this.path, this.size = 56, this.bytes});
 
   final String? path;
-  final double size;
+
+  /// `null`: lấp đầy ô cha (dùng trong ô lưới, bọc bằng AspectRatio).
+  final double? size;
 
   /// Ảnh đang xem trước (chưa lưu) ưu tiên hơn ảnh đã đăng.
   final Uint8List? bytes;
@@ -33,23 +37,27 @@ class MenuThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fill = size == null;
+    // Ô lưới thường rộng ~160–220px; giải mã theo cỡ đó.
+    final box = size ?? 220;
     final placeholder = ColoredBox(
       color: AppColors.tint,
       child: Center(
         child: Icon(Icons.local_cafe_outlined,
-            size: size * 0.45, color: AppColors.textSecondary),
+            size: fill ? 48 : box * 0.45, color: AppColors.textSecondary),
       ),
     );
     final url = bytes == null ? _url(context) : null;
     // Giải mã đúng cỡ ô hiển thị thay vì nguyên ảnh gốc.
-    final decodePx = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    final decodePx = (box * MediaQuery.devicePixelRatioOf(context)).round();
     return Semantics(
       label: 'Ảnh món',
       image: true,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(size >= 120 ? 20 : 12),
-        child: SizedBox.square(
-          dimension: size,
+        borderRadius: BorderRadius.circular(fill ? 12 : box >= 120 ? 20 : 12),
+        child: SizedBox(
+          width: size,
+          height: size,
           child: bytes != null
               ? Image.memory(bytes!, fit: BoxFit.cover, cacheWidth: decodePx)
               : url == null
@@ -64,6 +72,147 @@ class MenuThumb extends StatelessWidget {
                     ),
         ),
       ),
+    );
+  }
+}
+
+/// Khung vuông xem trước ảnh: kéo để chọn phần hiển thị, chụm/cuộn để phóng to.
+/// [export] trả ảnh PNG vuông đã cắt, hoặc `null` nếu người dùng chưa chỉnh.
+class _CropBox extends StatefulWidget {
+  const _CropBox({super.key, required this.bytes, this.enabled = true});
+
+  final Uint8List bytes;
+  final bool enabled;
+
+  static const double viewport = 260;
+  static const double outputPx = 900;
+
+  @override
+  State<_CropBox> createState() => _CropBoxState();
+}
+
+class _CropBoxState extends State<_CropBox> {
+  final _boundary = GlobalKey();
+  final _transform = TransformationController();
+  Size? _child;
+  bool _moved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _measure();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CropBox old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.bytes, widget.bytes)) {
+      _child = null;
+      _moved = false;
+      _measure();
+    }
+  }
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  Future<void> _measure() async {
+    try {
+      final codec = await ui.instantiateImageCodec(widget.bytes);
+      final frame = await codec.getNextFrame();
+      final w = frame.image.width.toDouble();
+      final h = frame.image.height.toDouble();
+      frame.image.dispose();
+      codec.dispose();
+      if (!mounted || w <= 0 || h <= 0) return;
+      // Phủ kín khung vuông theo cạnh ngắn, căn giữa như cách hiển thị mặc định.
+      final k = _CropBox.viewport / (w < h ? w : h);
+      final child = Size(w * k, h * k);
+      _transform.value = Matrix4.translationValues(
+          -(child.width - _CropBox.viewport) / 2,
+          -(child.height - _CropBox.viewport) / 2,
+          0);
+      setState(() => _child = child);
+    } catch (_) {
+      // Không đọc được kích thước: giữ cách cắt giữa mặc định.
+    }
+  }
+
+  Future<Uint8List?> export() async {
+    if (!_moved) return null;
+    try {
+      final boundary = _boundary.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) return null;
+      final image = await boundary.toImage(
+          pixelRatio: _CropBox.outputPx / _CropBox.viewport);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      return data?.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _reset() {
+    final child = _child;
+    if (child == null) return;
+    setState(() {
+      _transform.value = Matrix4.translationValues(
+          -(child.width - _CropBox.viewport) / 2,
+          -(child.height - _CropBox.viewport) / 2,
+          0);
+      _moved = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = _child;
+    if (child == null) {
+      return MenuThumb(path: null, bytes: widget.bytes, size: _CropBox.viewport);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: SizedBox.square(
+            dimension: _CropBox.viewport,
+            child: RepaintBoundary(
+              key: _boundary,
+              child: ClipRect(
+                child: InteractiveViewer(
+                  transformationController: _transform,
+                  constrained: false,
+                  minScale: 1,
+                  maxScale: 4,
+                  panEnabled: widget.enabled,
+                  scaleEnabled: widget.enabled,
+                  boundaryMargin: EdgeInsets.zero,
+                  onInteractionEnd: (_) {
+                    if (!_moved) setState(() => _moved = true);
+                  },
+                  child: SizedBox(
+                    width: child.width,
+                    height: child.height,
+                    child: Image.memory(widget.bytes, fit: BoxFit.fill),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_moved && widget.enabled)
+          TextButton.icon(
+            onPressed: _reset,
+            icon: const Icon(Icons.center_focus_strong_rounded, size: 18),
+            label: const Text('Căn giữa lại'),
+          ),
+      ],
     );
   }
 }
@@ -86,6 +235,7 @@ class _MenuImagePageState extends State<MenuImagePage> {
   Object? _error;
   bool _permissionDenied = false;
   int _attempt = 0;
+  final _cropKey = GlobalKey<_CropBoxState>();
 
   Future<void> _pick(MenuImageSource source) async {
     final service = context.read<MenuImageService>();
@@ -123,12 +273,18 @@ class _MenuImagePageState extends State<MenuImagePage> {
   }
 
   Future<void> _upload() async {
-    final image = _picked;
+    var image = _picked;
     if (image == null) return;
     final service = context.read<MenuImageService>();
     final store = context.read<MenuStore>();
     final shopId = menuShopId(context);
     final attempt = ++_attempt;
+    // Người dùng đã kéo/phóng ảnh: tải đúng phần đang thấy trong khung.
+    final cropped = await _cropKey.currentState?.export();
+    if (!mounted || attempt != _attempt) return;
+    if (cropped != null) {
+      image = PickedMenuImage(bytes: cropped, name: 'menu-crop.png');
+    }
     setState(() {
       _step = _ImageStep.uploading;
       _error = null;
@@ -221,13 +377,14 @@ class _MenuImagePageState extends State<MenuImagePage> {
                   '${menuErrorMessage(_error ?? '')} Không cần chọn ảnh lại. Ảnh đang công bố vẫn giữ nguyên.',
             ),
           Center(
-            child: MenuThumb(path: null, bytes: picked.bytes, size: 220),
+            child: _CropBox(
+                key: _cropKey, bytes: picked.bytes, enabled: !uploading),
           ),
           const SizedBox(height: 8),
           Text(
             uploading
                 ? 'Chờ tải xong để lưu. Ảnh đang công bố chưa thay đổi.'
-                : 'Ảnh được hiển thị cắt vuông ở giữa. Ảnh chỉ thay đổi sau khi lưu.',
+                : 'Kéo ảnh để chọn phần hiển thị, chụm hai ngón (hoặc cuộn chuột) để phóng to. Ảnh chỉ thay đổi sau khi lưu.',
             textAlign: TextAlign.center,
             style: AppTextStyles.caption,
           ),
