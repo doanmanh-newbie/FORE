@@ -174,6 +174,8 @@ class AssistantController extends ChangeNotifier {
 
   Future<void> setDailyLimit(int limit) => _repository.setDailyLimit(limit);
 
+  Future<String> sendDailyBrief() => _repository.sendDailyBrief();
+
   Future<void> clearHistory() async {
     if (_sending || _disposed) return;
     _activeConversationId = null;

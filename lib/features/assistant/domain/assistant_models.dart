@@ -174,6 +174,56 @@ class AssistantConversation {
       };
 }
 
+class InvoiceOcrLine {
+  const InvoiceOcrLine({
+    required this.rawName,
+    this.ingredientId,
+    required this.qty,
+    this.unitPrice,
+    this.unit,
+  });
+
+  factory InvoiceOcrLine.fromJson(Map<String, dynamic> json) => InvoiceOcrLine(
+        rawName: '${json['raw_name'] ?? ''}',
+        ingredientId: json['ingredient_id'] as String?,
+        qty: (json['qty'] as num?)?.toInt() ?? 0,
+        unitPrice: (json['unit_price'] as num?)?.toInt(),
+        unit: json['unit'] as String?,
+      );
+
+  final String rawName;
+  final String? ingredientId;
+  final int qty;
+  final int? unitPrice;
+  final String? unit;
+}
+
+class InvoiceOcrResult {
+  const InvoiceOcrResult({
+    this.supplierName,
+    this.note,
+    this.shippingFee = 0,
+    required this.lines,
+  });
+
+  factory InvoiceOcrResult.fromJson(Map<String, dynamic> json) =>
+      InvoiceOcrResult(
+        supplierName: json['supplier_name'] as String?,
+        note: json['note'] as String?,
+        shippingFee: (json['shipping_fee'] as num?)?.toInt() ?? 0,
+        lines: [
+          for (final row in (json['lines'] as List<dynamic>? ?? const []))
+            if (row is Map)
+              InvoiceOcrLine.fromJson(Map<String, dynamic>.from(row)),
+        ],
+      );
+
+  final String? supplierName;
+  final String? note;
+  final int shippingFee;
+  final List<InvoiceOcrLine> lines;
+}
+
 /// Lỗi trợ lý đã đổi sang câu tiếng Việt hiển thị được.
 class AssistantFailure implements Exception {
   const AssistantFailure(this.code, this.message);

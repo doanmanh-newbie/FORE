@@ -1,5 +1,6 @@
 import '../../../core/application/action_notifier.dart';
 import '../../../core/errors/app_failure.dart';
+import '../../assistant/domain/assistant_models.dart';
 import '../domain/kho_models.dart';
 import '../domain/kho_repository.dart';
 
@@ -62,6 +63,70 @@ class PoFormController extends ActionNotifier {
   void removeLine(int index) {
     lines = [...lines]..removeAt(index);
     notify();
+  }
+
+  /// Điền nháp phiếu nhập từ kết quả AI đọc ảnh hóa đơn (chủ kiểm tra trước khi lưu).
+  ({int matched, List<String> unmatched}) applyOcrResult({
+    required List<PickerItem> picker,
+    required InvoiceOcrResult ocr,
+    List<SupplierOption> suppliers = const [],
+  }) {
+    var matched = 0;
+    final unmatched = <String>[];
+    final next = [...lines];
+
+    for (final row in ocr.lines) {
+      if (row.qty <= 0) continue;
+      PickerItem? item;
+      if (row.ingredientId != null) {
+        item = picker.where((p) => p.id == row.ingredientId).firstOrNull;
+      }
+      item ??= picker
+          .where((p) =>
+              p.name.trim().toLowerCase() == row.rawName.trim().toLowerCase())
+          .firstOrNull;
+      if (item == null) {
+        unmatched.add(row.rawName);
+        continue;
+      }
+      matched++;
+      final price = isOwner ? row.unitPrice?.toDouble() : null;
+      final existingIndex = next.indexWhere((l) => l.ingredientId == item!.id);
+      if (existingIndex >= 0) {
+        final cur = next[existingIndex];
+        next[existingIndex] = cur.copyWith(
+          qty: row.qty,
+          unitPrice: price ?? cur.unitPrice,
+        );
+      } else {
+        next.add(PoLine(
+          ingredientId: item.id,
+          name: item.name,
+          unit: item.unit,
+          qty: row.qty,
+          unitPrice: price,
+        ));
+      }
+    }
+    lines = next;
+
+    if (supplierId == null && ocr.supplierName != null) {
+      final needle = ocr.supplierName!.trim().toLowerCase();
+      final sup = suppliers
+          .where((s) =>
+              s.name.toLowerCase().contains(needle) ||
+              needle.contains(s.name.toLowerCase()))
+          .firstOrNull;
+      if (sup != null) supplierId = sup.id;
+    }
+    if (isOwner && ocr.shippingFee > 0 && shippingFee == 0) {
+      shippingFee = ocr.shippingFee;
+    }
+    if (note.trim().isEmpty && ocr.note != null && ocr.note!.trim().isNotEmpty) {
+      note = ocr.note!.trim();
+    }
+    notify();
+    return (matched: matched, unmatched: unmatched);
   }
 
   /// Dòng đã điền đủ để ghi vào kho (số lượng > 0; chủ cần thêm giá).

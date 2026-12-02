@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'assistant_models.dart';
 
 /// Hỏi trợ lý Hỏi Fore. [history] gồm mọi lượt, lượt cuối là câu hỏi mới của chủ quán.
@@ -16,6 +18,12 @@ abstract interface class AssistantRepository {
   Future<void> saveConversation(AssistantConversation conversation);
   Future<void> deleteConversation(String id);
   Future<void> clearConversations();
+  Future<InvoiceOcrResult> scanInvoice({
+    required Uint8List bytes,
+    required String mimeType,
+    required List<Map<String, String>> ingredients,
+  });
+  Future<String> sendDailyBrief();
   Future<AssistantReply> ask(List<AssistantTurn> history);
 }
 

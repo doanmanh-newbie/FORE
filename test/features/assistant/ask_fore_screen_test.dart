@@ -271,5 +271,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ask-fore-admin-save-limit')));
     await tester.pumpAndSettle();
     expect(repo.dailyLimit, 300);
+
+    await tester.tap(find.byKey(const ValueKey('ask-fore-send-brief')));
+    await tester.pumpAndSettle();
+    expect(repo.dailyBriefCalls, 1);
   });
 }

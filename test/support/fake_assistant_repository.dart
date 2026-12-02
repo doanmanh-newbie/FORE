@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:fore/features/assistant/domain/assistant_models.dart';
 import 'package:fore/features/assistant/domain/assistant_repository.dart';
@@ -82,6 +83,27 @@ class FakeAssistantRepository implements AssistantRepository {
   @override
   Future<void> clearConversations() async {
     remoteConversations = [];
+  }
+
+  InvoiceOcrResult ocrResult = const InvoiceOcrResult(lines: []);
+  String dailyBriefMessage = 'Doanh thu hôm nay 1.200.000đ (20 bill).';
+  int dailyBriefCalls = 0;
+
+  @override
+  Future<InvoiceOcrResult> scanInvoice({
+    required Uint8List bytes,
+    required String mimeType,
+    required List<Map<String, String>> ingredients,
+  }) async {
+    if (failure != null) throw failure!;
+    return ocrResult;
+  }
+
+  @override
+  Future<String> sendDailyBrief() async {
+    dailyBriefCalls++;
+    if (failure != null) throw failure!;
+    return dailyBriefMessage;
   }
 
   @override

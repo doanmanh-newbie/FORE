@@ -739,6 +739,35 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
                   child: const Text('Lưu giới hạn'),
                 ),
               ]),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('ask-fore-send-brief'),
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          setState(() {
+                            _busy = true;
+                            _error = null;
+                          });
+                          try {
+                            final msg =
+                                await widget.controller.sendDailyBrief();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Đã gửi push: $msg')),
+                            );
+                          } on AssistantFailure catch (f) {
+                            if (mounted) setState(() => _error = f.message);
+                          } finally {
+                            if (mounted) setState(() => _busy = false);
+                          }
+                        },
+                  icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                  label: const Text('Gửi bản tin cuối ngày (Push)'),
+                ),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(_error!,

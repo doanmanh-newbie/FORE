@@ -30,6 +30,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { createProvider } from "./llm/provider.ts";
 import { LlmBusyError, type LlmMessage } from "./llm/types.ts";
+import { ocrInvoice, parseOcrRequest, type OcrRequest } from "./ocr.ts";
 import { answerQuestion } from "./orchestrator.ts";
 
 const CORS = {
@@ -66,13 +67,16 @@ Deno.serve(async (req) => {
   const authorization = req.headers.get("authorization");
   if (!authorization) return fail(403, "OWNER_ONLY");
 
-  let messages: LlmMessage[] | null;
+  let rawBody: unknown;
   try {
-    messages = parseMessages(await req.json());
+    rawBody = await req.json();
   } catch {
-    messages = null;
+    return fail(400, "BAD_REQUEST");
   }
-  if (!messages) return fail(400, "BAD_REQUEST");
+  const isOcr = Boolean(rawBody && typeof rawBody === "object" && (rawBody as { mode?: unknown }).mode === "ocr_invoice");
+  const ocrReq: OcrRequest | null = isOcr ? parseOcrRequest(rawBody) : null;
+  const messages: LlmMessage[] | null = isOcr ? null : parseMessages(rawBody);
+  if (isOcr ? !ocrReq : !messages) return fail(400, "BAD_REQUEST");
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: authorization } },
@@ -97,14 +101,20 @@ Deno.serve(async (req) => {
   }
   if (!quota?.allowed) return fail(429, "QUOTA_EXCEEDED");
 
+  const env = {
+    AI_PROVIDER: Deno.env.get("AI_PROVIDER"),
+    AI_MODEL: Deno.env.get("AI_MODEL"),
+    GEMINI_API_KEY: Deno.env.get("GEMINI_API_KEY"),
+    ANTHROPIC_API_KEY: Deno.env.get("ANTHROPIC_API_KEY"),
+  };
+
   try {
-    const llm = createProvider({
-      AI_PROVIDER: Deno.env.get("AI_PROVIDER"),
-      AI_MODEL: Deno.env.get("AI_MODEL"),
-      GEMINI_API_KEY: Deno.env.get("GEMINI_API_KEY"),
-      ANTHROPIC_API_KEY: Deno.env.get("ANTHROPIC_API_KEY"),
-    });
-    const result = await answerQuestion({ messages, rpc, llm, now: new Date() });
+    if (ocrReq) {
+      const result = await ocrInvoice({ req: ocrReq, env });
+      return json(200, result);
+    }
+    const llm = createProvider(env);
+    const result = await answerQuestion({ messages: messages!, rpc, llm, now: new Date() });
     return json(200, result);
   } catch (e) {
     if (e instanceof LlmBusyError) return fail(503, "AI_BUSY");

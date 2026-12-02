@@ -7969,3 +7969,94 @@ revoke all on function _queue_owner_notification(uuid, text, text, text, jsonb),
   from public, anon, authenticated;
 revoke all on function register_fcm_token(text, text), unregister_fcm_token(text) from public, anon;
 grant execute on function register_fcm_token(text, text), unregister_fcm_token(text) to authenticated;
+
+-- Tạo nội dung tóm tắt cuối ngày cho một quán (doanh thu, số bill, ca chưa xử lý, nguyên liệu sắp hết/âm kho).
+create or replace function _build_daily_brief_body(p_shop uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_start     timestamptz;
+  v_rev       bigint;
+  v_bills     integer;
+  v_unhandled integer;
+  v_low       integer;
+begin
+  v_start := (date_trunc('day', (now() at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')
+              + interval '6 hours') at time zone 'Asia/Ho_Chi_Minh';
+  select coalesce(sum(b.total_amount), 0)::bigint, count(*)::integer
+    into v_rev, v_bills
+    from bills b
+   where b.shop_id = p_shop and b.status = 'paid' and b.paid_at >= v_start;
+
+  select count(*)::integer into v_unhandled
+    from shifts s
+    left join owner_shift_reviews rv on rv.shop_id = s.shop_id and rv.shift_id = s.id
+   where s.shop_id = p_shop and s.status = 'closed'
+     and s.opened_at >= now() - interval '7 days'
+     and not coalesce(rv.handled, false);
+
+  select count(*)::integer into v_low
+    from ingredients i
+    join _inv_stock_all(p_shop) st on st.ingredient_id = i.id
+   where i.shop_id = p_shop and i.active
+     and (st.stock <= 0 or (i.min_stock_qty > 0 and st.stock <= i.min_stock_qty));
+
+  return 'Doanh thu hôm nay ' || v_rev || 'đ (' || v_bills || ' bill). '
+    || v_unhandled || ' ca chưa xử lý, ' || v_low || ' nguyên liệu sắp hết/âm kho.';
+end $$;
+revoke all on function _build_daily_brief_body(uuid) from public, anon, authenticated;
+
+-- Chủ quán bấm gửi ngay bản tin tổng kết hôm nay qua hàng đợi push (owner_notifications -> send-owner-push).
+create or replace function assistant_send_daily_brief() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_shop uuid := app_shop_id();
+  v_body text;
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  v_body := _build_daily_brief_body(v_shop);
+  perform _queue_owner_notification(
+    v_shop,
+    'daily_brief',
+    'Tổng kết cuối ngày',
+    v_body,
+    jsonb_build_object('source', 'tong_quan')
+  );
+  return jsonb_build_object('queued', true, 'title', 'Tổng kết cuối ngày', 'body', v_body);
+end $$;
+revoke all on function assistant_send_daily_brief() from public, anon;
+grant execute on function assistant_send_daily_brief() to authenticated;
+
+-- Hàm cho lịch chạy cuối ngày (pg_cron): xếp thông báo daily_brief cho các quán hoạt động trong 24h qua (1 lần/ngày).
+create or replace function assistant_queue_all_daily_briefs() returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  v_start timestamptz;
+  v_count integer := 0;
+  r       record;
+begin
+  v_start := (date_trunc('day', (now() at time zone 'Asia/Ho_Chi_Minh') - interval '6 hours')
+              + interval '6 hours') at time zone 'Asia/Ho_Chi_Minh';
+  for r in
+    select sh.id
+      from shops sh
+     where (
+       exists (select 1 from bills b where b.shop_id = sh.id and b.opened_at >= now() - interval '24 hours')
+       or exists (select 1 from shifts s where s.shop_id = sh.id and s.opened_at >= now() - interval '24 hours')
+     )
+     and not exists (
+       select 1 from owner_notifications n
+        where n.shop_id = sh.id and n.kind = 'daily_brief' and n.created_at >= v_start
+     )
+  loop
+    perform _queue_owner_notification(
+      r.id,
+      'daily_brief',
+      'Tổng kết cuối ngày',
+      _build_daily_brief_body(r.id),
+      jsonb_build_object('source', 'tong_quan')
+    );
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end $$;
+revoke all on function assistant_queue_all_daily_briefs() from public, anon, authenticated;

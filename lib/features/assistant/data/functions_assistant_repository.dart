@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/errors/network_errors.dart';
@@ -147,6 +150,49 @@ class FunctionsAssistantRepository implements AssistantRepository {
       await _client.rpc<dynamic>('assistant_conversations_clear');
     } catch (_) {}
   }
+
+  @override
+  Future<InvoiceOcrResult> scanInvoice({
+    required Uint8List bytes,
+    required String mimeType,
+    required List<Map<String, String>> ingredients,
+  }) async {
+    try {
+      final response = await _client.functions.invoke(
+        'owner-assistant',
+        body: {
+          'mode': 'ocr_invoice',
+          'image_base64': base64Encode(bytes),
+          'mime_type': mimeType,
+          'ingredients': ingredients,
+        },
+      );
+      final data = response.data;
+      if (data is! Map) throw AssistantFailure.fromCode('AI_UNAVAILABLE');
+      return InvoiceOcrResult.fromJson(Map<String, dynamic>.from(data));
+    } on AssistantFailure {
+      rethrow;
+    } on FunctionException catch (error) {
+      final details = error.details;
+      final code = details is Map ? '${details['error']}' : '';
+      throw AssistantFailure.fromCode(
+          error.status == 403 && code.isEmpty ? 'OWNER_ONLY' : code);
+    } catch (error) {
+      if (looksLikeNetworkError(error)) {
+        throw AssistantFailure.fromCode('NETWORK');
+      }
+      throw AssistantFailure.fromCode('AI_UNAVAILABLE');
+    }
+  }
+
+  @override
+  Future<String> sendDailyBrief() => _runRpc(() async {
+        final data = await _client.rpc<dynamic>('assistant_send_daily_brief');
+        if (data is Map && data['body'] is String) {
+          return data['body'] as String;
+        }
+        return 'Đã xếp thông báo tổng kết cuối ngày.';
+      });
 
   @override
   Future<AssistantReply> ask(List<AssistantTurn> history) async {

@@ -240,6 +240,9 @@ begin
   if (assistant_period_compare(v_from, v_to, v_from - interval '1 day', v_from) -> 'chenh_lech' ->> 'revenue_diff')::bigint <> -49000 then
     raise exception 'period compare revenue_diff wrong: %', assistant_period_compare(v_from, v_to, v_from - interval '1 day', v_from);
   end if;
+  if (assistant_send_daily_brief()->>'queued')::boolean is not true then
+    raise exception 'daily brief should be queued';
+  end if;
   reset session authorization;
   delete from platform_admins where user_id = v_owner::uuid;
 

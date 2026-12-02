@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/design/app_sheet.dart';
@@ -12,12 +15,16 @@ import '../../../core/format.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/notify.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../assistant/domain/assistant_models.dart';
+import '../../assistant/domain/assistant_repository.dart';
 import '../application/async_data.dart';
 import '../application/kho_format.dart';
 import '../application/po_form_controller.dart';
 import '../domain/kho_models.dart';
 import '../domain/kho_repository.dart';
+import 'ingredient_screens.dart' show IngredientFormScreen;
 import 'kho_widgets.dart';
+import 'supplier_screens.dart' show SupplierFormScreen;
 import '../../../core/widgets/lazy_list_view.dart';
 
 // ======================================================================
@@ -30,12 +37,15 @@ class PoFormScreen extends StatefulWidget {
     this.orderId,
     this.presetIngredientId,
     this.presetSupplierId,
+    this.pickInvoiceImage,
   });
 
   final bool isOwner;
   final String? orderId;
   final String? presetIngredientId;
   final String? presetSupplierId;
+  final Future<({Uint8List bytes, String mimeType})?> Function()?
+      pickInvoiceImage;
 
   @override
   State<PoFormScreen> createState() => _PoFormScreenState();
@@ -47,6 +57,7 @@ class _PoFormScreenState extends State<PoFormScreen> {
   List<PickerItem> _picker = const [];
   List<SupplierOption> _suppliers = const [];
   bool _loading = true;
+  bool _scanning = false;
   String? _error;
   final _note = TextEditingController();
   final _ship = TextEditingController();
@@ -69,11 +80,12 @@ class _PoFormScreenState extends State<PoFormScreen> {
     try {
       final picker = await _repo.picker();
       final sups = await _repo.supplierOptions();
-      final existing =
-          widget.orderId == null ? null : await _repo.orderDetail(widget.orderId!);
+      final existing = widget.orderId == null
+          ? null
+          : await _repo.orderDetail(widget.orderId!);
       if (!mounted) return;
-      final c = PoFormController(_repo,
-          isOwner: widget.isOwner, existing: existing);
+      final c =
+          PoFormController(_repo, isOwner: widget.isOwner, existing: existing);
       if (existing == null && widget.presetSupplierId != null) {
         c.supplierId = widget.presetSupplierId;
       }
@@ -102,6 +114,93 @@ class _PoFormScreenState extends State<PoFormScreen> {
     }
   }
 
+  /// Mở form tạo dữ liệu nền (nhà cung cấp / nguyên liệu) rồi nạp lại danh sách
+  /// để người dùng chọn ngay mà không phải thoát phiếu.
+  Future<void> _openSetup(Widget page) async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => page));
+    if (!mounted) return;
+    try {
+      final picker = await _repo.picker();
+      final sups = await _repo.supplierOptions();
+      if (!mounted) return;
+      setState(() {
+        _picker = picker;
+        _suppliers = sups;
+      });
+    } catch (_) {
+      if (mounted) {
+        showNotice(context, 'Không tải lại được danh sách. Thử lại.');
+      }
+    }
+  }
+
+  AssistantRepository? _assistantRepo() {
+    try {
+      return context.read<AssistantRepository>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Future<void> _scanInvoice() async {
+    final assistant = _assistantRepo();
+    final c = _c;
+    if (assistant == null || c == null || _scanning) return;
+    final picker = widget.pickInvoiceImage ?? _pickFromGallery;
+    final picked = await picker();
+    if (picked == null || !mounted) return;
+    setState(() => _scanning = true);
+    try {
+      final ocr = await assistant.scanInvoice(
+        bytes: picked.bytes,
+        mimeType: picked.mimeType,
+        ingredients: [
+          for (final p in _picker)
+            {'id': p.id, 'name': p.name, 'unit': p.unit},
+        ],
+      );
+      if (!mounted) return;
+      final summary = c.applyOcrResult(
+        picker: _picker,
+        ocr: ocr,
+        suppliers: _suppliers,
+      );
+      _note.text = c.note;
+      _ship.text = c.shippingFee == 0 ? '' : formatThousands(c.shippingFee);
+      final extra = summary.unmatched.isEmpty
+          ? ''
+          : ' Chưa khớp: ${summary.unmatched.join(', ')}.';
+      showNotice(
+        context,
+        'Đã điền ${summary.matched} nguyên liệu từ ảnh hóa đơn. Kiểm tra lại trước khi lưu.$extra',
+      );
+    } on AssistantFailure catch (f) {
+      if (mounted) showNotice(context, f.message);
+    } catch (_) {
+      if (mounted) showNotice(context, 'Không đọc được ảnh hóa đơn.');
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<({Uint8List bytes, String mimeType})?> _pickFromGallery() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      imageQuality: 85,
+    );
+    if (file == null) return null;
+    final bytes = await file.readAsBytes();
+    final lower = file.name.toLowerCase();
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+    return (bytes: bytes, mimeType: mime);
+  }
+
   Future<void> _addIngredient() async {
     final c = _c!;
     final used = c.lines.map((l) => l.ingredientId).toSet();
@@ -109,6 +208,10 @@ class _PoFormScreenState extends State<PoFormScreen> {
       context,
       builder: (ctx) => _IngredientPickerSheet(
         items: _picker.where((p) => !used.contains(p.id)).toList(),
+        hasAnyIngredient: _picker.isNotEmpty,
+        onCreateNew: widget.isOwner
+            ? () => _openSetup(const IngredientFormScreen())
+            : null,
       ),
     );
     if (chosen == null) return;
@@ -167,7 +270,12 @@ class _PoFormScreenState extends State<PoFormScreen> {
         subtitle: [
           c.code ?? 'Phiếu mới',
           formatDateTimeFull(DateTime.now()),
-          owner ? 'Bản nháp' : 'Luồng nhận hàng',
+          if (!owner)
+            'Luồng nhận hàng'
+          else if (c.code == null)
+            'Chưa lưu'
+          else
+            'Đang soạn',
         ].join(' · '),
         bottom: Column(
           mainAxisSize: MainAxisSize.min,
@@ -188,7 +296,8 @@ class _PoFormScreenState extends State<PoFormScreen> {
               ),
             const SizedBox(height: 8),
             SecondaryButton(
-                label: 'Lưu nháp', onPressed: c.canSaveDraft ? _saveDraft : null),
+                label: 'Lưu nháp',
+                onPressed: c.canSaveDraft ? _saveDraft : null),
           ],
         ),
         body: LazyListView(
@@ -199,21 +308,46 @@ class _PoFormScreenState extends State<PoFormScreen> {
                   'Bạn chỉ cần ghi đúng lượng nhận. Giá do chủ quán bổ sung sau.',
                   icon: Icons.fact_check_outlined),
             if (!owner) const SizedBox(height: 12),
+            if (owner && _assistantRepo() != null) ...[
+              OutlinedButton.icon(
+                key: const ValueKey('po-scan-invoice'),
+                onPressed: _scanning ? null : _scanInvoice,
+                icon: const Icon(Icons.document_scanner_outlined, size: 18),
+                label: Text(
+                  _scanning
+                      ? 'AI đang đọc hóa đơn…'
+                      : 'Đọc ảnh hóa đơn (AI)',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Text('Nhà cung cấp *', style: AppTextStyles.label),
             const SizedBox(height: 6),
-            DropdownButtonFormField<String>(
-              key: ValueKey('${c.supplierId}|${_suppliers.length}'),
-              initialValue: _suppliers.any((s) => s.id == c.supplierId)
-                  ? c.supplierId
-                  : null,
-              isExpanded: true,
-              hint: const Text('Chọn nhà cung cấp'),
-              items: [
-                for (final s in _suppliers)
-                  DropdownMenuItem(value: s.id, child: Text(s.name)),
-              ],
-              onChanged: c.setSupplier,
-            ),
+            if (_suppliers.isEmpty)
+              _SetupHint(
+                text: owner
+                    ? 'Quán chưa có nhà cung cấp nào. Thêm nhà cung cấp trước '
+                        '(tên và số điện thoại là đủ), rồi chọn ở đây.'
+                    : 'Quán chưa có nhà cung cấp nào. Nhờ chủ quán thêm ở '
+                        'Kho › Nhà cung cấp, rồi mở lại phiếu này.',
+                actionLabel: owner ? 'Thêm nhà cung cấp' : null,
+                onAction:
+                    owner ? () => _openSetup(const SupplierFormScreen()) : null,
+              )
+            else
+              DropdownButtonFormField<String>(
+                key: ValueKey('${c.supplierId}|${_suppliers.length}'),
+                initialValue: _suppliers.any((s) => s.id == c.supplierId)
+                    ? c.supplierId
+                    : null,
+                isExpanded: true,
+                hint: const Text('Chọn nhà cung cấp'),
+                items: [
+                  for (final s in _suppliers)
+                    DropdownMenuItem(value: s.id, child: Text(s.name)),
+                ],
+                onChanged: c.setSupplier,
+              ),
             const SizedBox(height: 16),
             KhoEyebrow(
                 '${owner ? 'Tạm tính' : 'Hàng thực nhận'} · ${c.lines.length} dòng'),
@@ -229,7 +363,8 @@ class _PoFormScreenState extends State<PoFormScreen> {
                   onRemove: () => c.removeLine(i),
                 ),
               ),
-            SecondaryButton(label: 'Thêm nguyên liệu', onPressed: _addIngredient),
+            SecondaryButton(
+                label: 'Thêm nguyên liệu', onPressed: _addIngredient),
             const SizedBox(height: 16),
             if (owner) ...[
               AppTextField(
@@ -250,7 +385,9 @@ class _PoFormScreenState extends State<PoFormScreen> {
                 child: Column(children: [
                   LabelValueRow(
                       'Thành tiền dự kiến',
-                      c.linesTotal == null ? 'Chưa đủ giá' : formatVnd(c.linesTotal!)),
+                      c.linesTotal == null
+                          ? 'Chưa đủ giá'
+                          : formatVnd(c.linesTotal!)),
                   LabelValueRow('Giao hàng', formatVnd(c.shippingFee)),
                   Divider(color: AppColors.cardBorder),
                   LabelValueRow('Tổng cộng',
@@ -273,10 +410,74 @@ class _PoFormScreenState extends State<PoFormScreen> {
   }
 }
 
+/// Chỉ dẫn khi dữ liệu nền còn trống: nói rõ bước cần làm và (nếu được phép)
+/// đưa nút đi thẳng tới chỗ tạo.
+class _SetupHint extends StatelessWidget {
+  const _SetupHint({required this.text, this.actionLabel, this.onAction});
+
+  final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KhoNote(text, icon: Icons.lightbulb_outline_rounded),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 8),
+            SecondaryButton(label: actionLabel!, onPressed: onAction),
+          ],
+        ],
+      );
+}
+
 class _IngredientPickerSheet extends StatefulWidget {
-  const _IngredientPickerSheet({required this.items});
+  const _IngredientPickerSheet({
+    required this.items,
+    required this.hasAnyIngredient,
+    this.onCreateNew,
+  });
 
   final List<PickerItem> items;
+
+  /// Kho có ít nhất một nguyên liệu (dù đã thêm hết vào phiếu).
+  final bool hasAnyIngredient;
+
+  /// Chỉ chủ quán mới tạo được nguyên liệu; null với nhân viên.
+  final VoidCallback? onCreateNew;
+
+  void _create(BuildContext context) {
+    Navigator.pop(context);
+    onCreateNew!();
+  }
+
+  Widget _empty(BuildContext context, {required bool searching}) {
+    final String text;
+    if (!hasAnyIngredient) {
+      text = onCreateNew != null
+          ? 'Kho chưa có nguyên liệu nào. Tạo nguyên liệu (tên, đơn vị) '
+              'rồi quay lại đây để chọn.'
+          : 'Kho chưa có nguyên liệu nào. Nhờ chủ quán thêm ở Kho › '
+              'Nguyên liệu, rồi mở lại phiếu này.';
+    } else if (items.isEmpty) {
+      text = 'Bạn đã thêm hết nguyên liệu trong kho vào phiếu.';
+    } else {
+      text = onCreateNew != null
+          ? 'Không có nguyên liệu nào khớp. Thử từ khóa khác hoặc tạo mới.'
+          : 'Không có nguyên liệu nào khớp. Thử từ khóa khác.';
+    }
+    final showCreate = onCreateNew != null && (!hasAnyIngredient || searching);
+    return Center(
+      child: SingleChildScrollView(
+        child: _SetupHint(
+          text: text,
+          actionLabel: showCreate ? 'Tạo nguyên liệu mới' : null,
+          onAction: showCreate ? () => _create(context) : null,
+        ),
+      ),
+    );
+  }
 
   @override
   State<_IngredientPickerSheet> createState() => _IngredientPickerSheetState();
@@ -308,8 +509,7 @@ class _IngredientPickerSheetState extends State<_IngredientPickerSheet> {
                 const SizedBox(height: 8),
                 Expanded(
                   child: list.isEmpty
-                      ? const Center(
-                          child: Text('Không có nguyên liệu nào khớp.'))
+                      ? widget._empty(context, searching: q.isNotEmpty)
                       : LazyListView(children: [
                           for (final i in list)
                             ListTile(
@@ -385,9 +585,13 @@ class _LineCardState extends State<_LineCard> {
     final prevPrice = widget.line.lastPrice;
     final price = _line.unitPrice;
     String? hint;
-    if (widget.showPrice && prevPrice != null && price != null && prevPrice > 0) {
+    if (widget.showPrice &&
+        prevPrice != null &&
+        price != null &&
+        prevPrice > 0) {
       final pct = (price - prevPrice) / prevPrice * 100;
-      hint = 'Giá nhập trước: ${formatKhoPrice(prevPrice, u)} · Giá mới ${formatPct(pct)}';
+      hint =
+          'Giá nhập trước: ${formatKhoPrice(prevPrice, u)} · Giá mới ${formatPct(pct)}';
     } else if (widget.showPrice && prevPrice != null) {
       hint = 'Giá nhập trước: ${formatKhoPrice(prevPrice, u)}';
     }
@@ -396,7 +600,8 @@ class _LineCardState extends State<_LineCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Expanded(child: Text(widget.line.name, style: AppTextStyles.cardTitle)),
+            Expanded(
+                child: Text(widget.line.name, style: AppTextStyles.cardTitle)),
             IconButton(
                 tooltip: 'Bỏ dòng này',
                 onPressed: widget.onRemove,
@@ -462,7 +667,8 @@ class _LineCardState extends State<_LineCard> {
                   OutlinedButton(
                     onPressed: _pickExpiry,
                     style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(AppSizes.controlHeight)),
+                        minimumSize:
+                            const Size.fromHeight(AppSizes.controlHeight)),
                     child: Text(_line.expiry == null
                         ? 'Chọn ngày'
                         : formatDmy(_line.expiry!)),
@@ -497,7 +703,8 @@ class PoImpactScreen extends StatelessWidget {
   Future<void> _confirm(BuildContext context) async {
     final saved = await guarded(context, form.confirm);
     if (saved != null && context.mounted) {
-      showNotice(context, 'Đã nhập ${saved.code}. Kho và giá bình quân đã cập nhật.');
+      showNotice(
+          context, 'Đã nhập ${saved.code}. Kho và giá bình quân đã cập nhật.');
       Navigator.of(context).pop(true);
     }
   }
@@ -535,19 +742,16 @@ class PoImpactScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                            '${i.name} · ${formatKhoQty(i.qty, i.unit)}',
+                        Text('${i.name} · ${formatKhoQty(i.qty, i.unit)}',
                             style: AppTextStyles.cardTitle),
                         const SizedBox(height: 6),
-                        LabelValueRow(
-                            'Giá nhập',
+                        LabelValueRow('Giá nhập',
                             '${i.lastPrice == null ? '' : '${formatKhoPrice(i.lastPrice, i.unit)} → '}${formatKhoPrice(i.price, i.unit)}${i.priceChangePct == null ? '' : ' (${formatPct(i.priceChangePct!)})'}'),
-                        LabelValueRow(
-                            'Giá bình quân sau nhập',
+                        LabelValueRow('Giá bình quân sau nhập',
                             '${i.avgBefore == null ? '' : '${formatKhoPrice(i.avgBefore, i.unit)} → '}${formatKhoPrice(i.avgAfter, i.unit)}${i.avgChangePct == null ? '' : ' · ${i.avgChangePct! >= 0 ? 'Tăng' : 'Giảm'} ${i.avgChangePct!.abs().round()}%'}',
                             strong: true),
-                        LabelValueRow('Tồn sau nhập',
-                            formatKhoQty(i.stockAfter, i.unit)),
+                        LabelValueRow(
+                            'Tồn sau nhập', formatKhoQty(i.stockAfter, i.unit)),
                       ],
                     ),
                   ),
@@ -587,7 +791,8 @@ class SuggestionsScreen extends StatefulWidget {
 
 class _SuggestionsScreenState extends State<SuggestionsScreen> {
   late final KhoRepository _repo = context.read<KhoRepository>();
-  late final AsyncData<Suggestions> _data = AsyncData(_repo.suggestions)..load();
+  late final AsyncData<Suggestions> _data = AsyncData(_repo.suggestions)
+    ..load();
   final Map<String, int> _qty = {};
   final Set<String> _off = {};
   bool _busy = false;
@@ -690,7 +895,8 @@ class _SuggestionsScreenState extends State<SuggestionsScreen> {
                   const KhoNote(
                       'Một gợi ý nhỏ. Quyết định vẫn ở bạn: Fore chỉ tạo phiếu nháp, không gửi đơn hàng nào.'),
                   for (final e in groups.entries) ...[
-                    KhoSectionTitle(e.key == 'Khác' ? 'Chưa có nhà cung cấp' : e.key),
+                    KhoSectionTitle(
+                        e.key == 'Khác' ? 'Chưa có nhà cung cấp' : e.key),
                     Text(
                       [
                         'Giao sau ${e.value.first.leadDays} ngày',
@@ -729,7 +935,8 @@ class _SuggestionsScreenState extends State<SuggestionsScreen> {
                             TextButton(
                               onPressed: () => _editQty(i),
                               child: Text(formatKhoQty(
-                                  _qty[i.ingredientId] ?? i.suggestedQty, i.unit)),
+                                  _qty[i.ingredientId] ?? i.suggestedQty,
+                                  i.unit)),
                             ),
                           ]),
                         ),
@@ -762,7 +969,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
   late AsyncData<List<PoSummary>> _data = _make()..load();
 
   AsyncData<List<PoSummary>> _make() => AsyncData(() async {
-        final list = await _repo.orders(status: _tab == 0 ? 'draft' : 'confirmed');
+        final list =
+            await _repo.orders(status: _tab == 0 ? 'draft' : 'confirmed');
         return _tab == 1 ? list.where((o) => o.needsPricing).toList() : list;
       });
 
@@ -815,7 +1023,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${o.code} · ${o.supplierName ?? 'Chưa chọn nhà cung cấp'}',
+                          Text(
+                              '${o.code} · ${o.supplierName ?? 'Chưa chọn nhà cung cấp'}',
                               style: AppTextStyles.cardTitle),
                           Text(
                               '${o.lineCount} dòng · ${formatDateTimeShort(o.receivedAt ?? o.updatedAt ?? DateTime.now())}',
@@ -830,7 +1039,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           compact: true)
                     else
                       Text(
-                          o.totalAmount == null ? '' : formatVnd(o.totalAmount!),
+                          o.totalAmount == null
+                              ? ''
+                              : formatVnd(o.totalAmount!),
                           style: AppTextStyles.bodyStrong),
                   ]),
                 ),
@@ -903,7 +1114,8 @@ class _PoDetailScreenState extends State<PoDetailScreen> {
       await _repo.requestCorrection(kind: 'purchase', refId: o.id, note: note);
       return true;
     });
-    if (done == true && mounted) showNotice(context, 'Đã gửi yêu cầu cho chủ quán.');
+    if (done == true && mounted)
+      showNotice(context, 'Đã gửi yêu cầu cho chủ quán.');
   }
 
   @override
@@ -944,15 +1156,21 @@ class _PoDetailScreenState extends State<PoDetailScreen> {
                             [
                               formatKhoQty(l.qty, l.unit),
                               if (l.lotCode != null) 'Lô ${l.lotCode}',
-                              if (l.expiry != null) 'HSD ${formatDmy(l.expiry!)}',
+                              if (l.expiry != null)
+                                'HSD ${formatDmy(l.expiry!)}',
                             ].join(' · '),
                             style: AppTextStyles.caption,
                           ),
                           if (widget.isOwner && l.unitPrice != null)
-                            LabelValueRow(formatKhoPrice(l.unitPrice, l.unit),
-                                l.lineTotal == null ? '' : formatVnd(l.lineTotal!),
+                            LabelValueRow(
+                                formatKhoPrice(l.unitPrice, l.unit),
+                                l.lineTotal == null
+                                    ? ''
+                                    : formatVnd(l.lineTotal!),
                                 strong: true),
-                          if (widget.isOwner && l.unitPrice == null && l.id != null)
+                          if (widget.isOwner &&
+                              l.unitPrice == null &&
+                              l.id != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: AppTextField(
