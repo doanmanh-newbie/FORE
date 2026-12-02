@@ -77,8 +77,8 @@ test("công cụ không tham số → khai báo không có parameters", async ()
   const { fn, requests } = fakeFetch([textReply(JSON.stringify({ answer: "x", sources: [], facts: [] }))]);
   await new GeminiProvider(ENV, fn).next("s", [{ role: "user", text: "?" }], TOOL_SPECS);
   const decls = JSON.parse(String(requests[0].init.body)).tools[0].functionDeclarations;
-  const thucDon = decls.find((d: { name: string }) => d.name === "thuc_don");
-  assert.equal("parameters" in thucDon, false);
+  const doiNgu = decls.find((d: { name: string }) => d.name === "doi_ngu");
+  assert.equal("parameters" in doiNgu, false);
 });
 
 test("503 → thử lại một lần rồi thành công; 503 hai lần → LlmBusyError", async () => {

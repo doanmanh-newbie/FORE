@@ -74,11 +74,16 @@ void main() {
     expect(observer.pushed.length, before + 1);
   });
 
-  testWidgets('nguồn Đối soát → yêu cầu đổi sang tab 1', (tester) async {
+  testWidgets('nguồn Đối soát → yêu cầu đổi sang tab 1 và giữ target',
+      (tester) async {
     repo.reply = const AssistantReply(
       answer: 'Có 1 ca cần xử lý.',
       sources: [
-        AssistantSource(code: AssistantSourceCode.doiSoat, label: 'Đối soát'),
+        AssistantSource(
+          code: AssistantSourceCode.doiSoat,
+          label: 'Đối soát',
+          target: 'shift-42',
+        ),
       ],
       facts: [],
       verified: true,
@@ -89,6 +94,7 @@ void main() {
     await tester.tap(find.text('Mở'));
     await tester.pumpAndSettle();
     expect(tabs.pending, 1);
+    expect(tabs.target, 'shift-42');
   });
 
   testWidgets('lỗi AI_BUSY → câu tiếng Việt', (tester) async {
@@ -259,5 +265,11 @@ void main() {
     expect(repo.lastDecidedEmail, 'ban@lop.vn');
     expect(repo.lastDecidedApprove, isTrue);
     expect(find.text('Đã duyệt'), findsOneWidget);
+
+    await tester.enterText(
+        find.byKey(const ValueKey('ask-fore-admin-limit')), '300');
+    await tester.tap(find.byKey(const ValueKey('ask-fore-admin-save-limit')));
+    await tester.pumpAndSettle();
+    expect(repo.dailyLimit, 300);
   });
 }

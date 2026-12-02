@@ -4,11 +4,14 @@ import 'package:flutter/foundation.dart';
 /// Trang chủ lắng nghe, `take()` yêu cầu, quay về trang đầu rồi đổi tab.
 class OwnerTabRequests extends ChangeNotifier {
   int? _pending;
+  String? _target;
 
   int? get pending => _pending;
+  String? get target => _target;
 
-  void request(int tab) {
+  void request(int tab, {String? target}) {
     _pending = tab;
+    _target = target;
     notifyListeners();
   }
 
@@ -17,5 +20,11 @@ class OwnerTabRequests extends ChangeNotifier {
     final tab = _pending;
     _pending = null;
     return tab;
+  }
+
+  String? takeTarget() {
+    final t = _target;
+    _target = null;
+    return t;
   }
 }

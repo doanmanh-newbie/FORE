@@ -272,7 +272,11 @@ begin
         'created_at', v.created_at
       ) order by v.created_at desc, v.email)
       from assistant_vip v
-    ), '[]'::jsonb)
+    ), '[]'::jsonb),
+    'daily_limit', coalesce((
+      select case when jsonb_typeof(c.value) = 'number' then (c.value #>> '{}')::integer end
+        from app_config c where c.key = 'assistant_daily_limit'
+    ), 50)
   );
 end $$;
 revoke all on function assistant_vip_list() from public, anon;
@@ -317,11 +321,12 @@ revoke all on function assistant_vip_decide(text, boolean, text) from public, an
 grant execute on function assistant_vip_decide(text, boolean, text) to authenticated;
 
 -- Lấy một lượt hỏi trợ lý Hỏi Fore (chỉ chủ quán có email VIP). Giới hạn/quán/ngày kinh doanh (06:00 giờ VN)
--- lấy từ app_config 'assistant_daily_limit' (mặc định 50). Còn lượt → ghi events và allowed=true.
+-- lấy từ app_config 'assistant_daily_limit' (mặc định 50). Platform admin không bị chặn giới hạn để demo liên tục.
 create or replace function assistant_take_quota() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   v_shop  uuid := app_shop_id();
+  v_admin boolean := is_platform_admin();
   v_limit integer;
   v_used  integer;
   v_start timestamptz;
@@ -338,12 +343,106 @@ begin
   select count(*)::integer into v_used
     from events e
    where e.shop_id = v_shop and e.name = 'assistant_question' and e.created_at >= v_start;
-  if v_used >= v_limit then
+  if not v_admin and v_used >= v_limit then
     return jsonb_build_object('allowed', false, 'used', v_used, 'limit', v_limit);
   end if;
   insert into events (user_id, shop_id, name) values (auth.uid(), v_shop, 'assistant_question');
-  return jsonb_build_object('allowed', true, 'used', v_used + 1, 'limit', v_limit);
+  return jsonb_build_object('allowed', true, 'used', v_used + 1, 'limit', v_limit, 'unlimited', v_admin);
 end $$;
+
+-- Lịch sử đoạn chat Hỏi Fore đồng bộ theo tài khoản chủ + quán (chỉ đọc/ghi qua RPC).
+create table if not exists assistant_conversations (
+  id         text not null,
+  user_id    uuid not null default auth.uid(),
+  shop_id    uuid not null references shops(id) on delete cascade,
+  title      text not null,
+  turns      jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, shop_id, id)
+);
+create index if not exists assistant_conv_user_shop_idx
+  on assistant_conversations (user_id, shop_id, updated_at desc);
+alter table assistant_conversations enable row level security;
+revoke all on assistant_conversations from public, anon, authenticated;
+
+create or replace function assistant_conversations_list(p_limit integer default 30) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_shop  uuid := app_shop_id();
+  v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 50);
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', c.id,
+      'title', c.title,
+      'updatedAt', c.updated_at,
+      'turns', c.turns
+    ) order by c.updated_at desc)
+    from (
+      select ac.id, ac.title, ac.updated_at, ac.turns
+        from assistant_conversations ac
+       where ac.user_id = auth.uid() and ac.shop_id = v_shop
+       order by ac.updated_at desc
+       limit v_limit
+    ) c
+  ), '[]'::jsonb);
+end $$;
+
+create or replace function assistant_conversation_save(
+  p_id         text,
+  p_title      text,
+  p_turns      jsonb,
+  p_updated_at timestamptz default now()
+) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_shop  uuid := app_shop_id();
+  v_id    text := left(btrim(coalesce(p_id, '')), 120);
+  v_title text := left(btrim(coalesce(p_title, '')), 120);
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if v_id = '' or p_turns is null or jsonb_typeof(p_turns) <> 'array' then
+    raise exception 'INPUT_INVALID';
+  end if;
+  insert into assistant_conversations (id, user_id, shop_id, title, turns, updated_at)
+  values (v_id, auth.uid(), v_shop, coalesce(nullif(v_title, ''), 'Cuộc trò chuyện'), p_turns, coalesce(p_updated_at, now()))
+  on conflict (user_id, shop_id, id) do update set
+    title      = excluded.title,
+    turns      = excluded.turns,
+    updated_at = excluded.updated_at;
+end $$;
+
+create or replace function assistant_conversation_delete(p_id text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_shop uuid := app_shop_id();
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  delete from assistant_conversations
+   where user_id = auth.uid() and shop_id = v_shop and id = coalesce(p_id, '');
+end $$;
+
+create or replace function assistant_conversations_clear() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_shop uuid := app_shop_id();
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  delete from assistant_conversations
+   where user_id = auth.uid() and shop_id = v_shop;
+end $$;
+
+revoke all on function
+  assistant_conversations_list(integer),
+  assistant_conversation_save(text, text, jsonb, timestamptz),
+  assistant_conversation_delete(text),
+  assistant_conversations_clear()
+from public, anon;
+grant execute on function
+  assistant_conversations_list(integer),
+  assistant_conversation_save(text, text, jsonb, timestamptz),
+  assistant_conversation_delete(text),
+  assistant_conversations_clear()
+to authenticated;
 
 -- Ghi IP + user agent sau khi đăng nhập. IP lấy từ header x-forwarded-for do PostgREST chuyển vào
 -- (phần tử đầu tiên là IP của máy khách); app không truyền IP nên không tự khai sai được.

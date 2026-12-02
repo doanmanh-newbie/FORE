@@ -11,6 +11,11 @@ abstract interface class AssistantRepository {
     required bool approve,
     String? note,
   });
+  Future<void> setDailyLimit(int limit);
+  Future<List<AssistantConversation>> listConversations();
+  Future<void> saveConversation(AssistantConversation conversation);
+  Future<void> deleteConversation(String id);
+  Future<void> clearConversations();
   Future<AssistantReply> ask(List<AssistantTurn> history);
 }
 

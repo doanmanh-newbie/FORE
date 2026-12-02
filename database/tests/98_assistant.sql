@@ -5,6 +5,7 @@ delete from events;
 delete from app_config where key = 'assistant_daily_limit';
 delete from assistant_vip;
 delete from assistant_vip_requests;
+delete from assistant_conversations;
 delete from platform_admins;
 delete from auth.users;
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
@@ -214,6 +215,30 @@ begin
     raise exception 'quota 3 wrong: %', v_q;
   end if;
   reset session authorization;
+
+  -- Platform admin không bị chặn giới hạn lượt hỏi khi demo, và đồng bộ đoạn chat qua RPC.
+  insert into platform_admins (user_id) values (v_owner::uuid);
+  perform set_config('request.jwt.claim.sub', v_owner, true);
+  set local session authorization authenticated;
+  v_q := assistant_take_quota();
+  if (v_q->>'allowed')::boolean is not true or (v_q->>'unlimited')::boolean is not true then
+    raise exception 'admin quota should be unlimited: %', v_q;
+  end if;
+  perform assistant_conversation_save('c1', 'Đoạn test', '[{"fromUser":true,"text":"Xin chào"}]'::jsonb);
+  if jsonb_array_length(assistant_conversations_list(10)) <> 1 then
+    raise exception 'conversation save/list failed';
+  end if;
+  perform assistant_conversation_delete('c1');
+  if jsonb_array_length(assistant_conversations_list(10)) <> 0 then
+    raise exception 'conversation delete failed';
+  end if;
+  perform assistant_conversation_save('c2', 'Đoạn 2', '[{"fromUser":true,"text":"Hỏi"}]'::jsonb);
+  perform assistant_conversations_clear();
+  if jsonb_array_length(assistant_conversations_list(10)) <> 0 then
+    raise exception 'conversations clear failed';
+  end if;
+  reset session authorization;
+  delete from platform_admins where user_id = v_owner::uuid;
 
   perform set_config('request.jwt.claims', '{"email":"ai-staff@test.vn"}', true);
   perform set_config('request.jwt.claim.sub', v_staff_user, true);

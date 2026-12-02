@@ -21,8 +21,10 @@ class FakeAssistantRepository implements AssistantRepository {
   bool hasEmail = true;
   VipRequestStatus requestStatus = VipRequestStatus.none;
   int pendingCount = 0;
+  int dailyLimit = 50;
   List<VipRequestEntry> vipRequests = [];
   List<VipEmailEntry> vipEmails = [];
+  List<AssistantConversation> remoteConversations = [];
   String? lastRequestNote;
   String? lastDecidedEmail;
   bool? lastDecidedApprove;
@@ -51,7 +53,36 @@ class FakeAssistantRepository implements AssistantRepository {
   Future<VipAdminOverview> vipList() async => VipAdminOverview(
         requests: List.unmodifiable(vipRequests),
         vips: List.unmodifiable(vipEmails),
+        dailyLimit: dailyLimit,
       );
+
+  @override
+  Future<void> setDailyLimit(int limit) async {
+    dailyLimit = limit;
+  }
+
+  @override
+  Future<List<AssistantConversation>> listConversations() async =>
+      List.unmodifiable(remoteConversations);
+
+  @override
+  Future<void> saveConversation(AssistantConversation conversation) async {
+    remoteConversations = [
+      conversation,
+      ...remoteConversations.where((c) => c.id != conversation.id),
+    ];
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    remoteConversations =
+        remoteConversations.where((c) => c.id != id).toList();
+  }
+
+  @override
+  Future<void> clearConversations() async {
+    remoteConversations = [];
+  }
 
   @override
   Future<void> decideVip({

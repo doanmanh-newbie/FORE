@@ -38,6 +38,7 @@ import '../../settings/presentation/permissions_screen.dart';
 import '../../settings/presentation/floor_screen.dart';
 import '../../settings/presentation/shop_profile_screen.dart';
 import '../../settings/presentation/support_screen.dart';
+import '../../settings/presentation/roles_screen.dart';
 import '../../settings/presentation/team_screens.dart';
 import '../../shop/presentation/shop_switcher.dart';
 import '../data/owner_dashboard_repository.dart';
@@ -123,9 +124,38 @@ class _OwnerHomeContentState extends State<_OwnerHomeContent>
 
   void _onTabRequest() {
     final tab = _tabRequests?.take();
+    final target = _tabRequests?.takeTarget();
     if (tab == null || !mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _openTab(tab);
+    if (tab == 1 && target != null && target.isNotEmpty) {
+      unawaited(_openShiftById(target));
+    }
+  }
+
+  Future<void> _openShiftById(String shiftId) async {
+    final reports = context.read<OwnerDashboardController>().data?.reports ??
+        const <OwnerShiftReport>[];
+    for (final r in reports) {
+      if (r.shift['id'] == shiftId) {
+        if (mounted) setState(() => _selectedReport = r);
+        return;
+      }
+    }
+    try {
+      final now = DateTime.now();
+      final page = await context.read<OwnerDashboardDataSource>().loadShiftPage(
+            from: now.subtract(const Duration(days: 60)),
+            to: now.add(const Duration(days: 1)),
+            limit: 30,
+          );
+      for (final r in page.items) {
+        if (r.shift['id'] == shiftId) {
+          if (mounted) setState(() => _selectedReport = r);
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   @override

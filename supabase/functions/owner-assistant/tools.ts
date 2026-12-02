@@ -76,8 +76,13 @@ export const TOOL_SPECS: ToolSpec[] = [
   },
   {
     name: "kho_va_nguyen_lieu",
-    description: "Danh sách nguyên liệu: tồn kho, đơn vị, giá vốn, giá nhập gần nhất, nhóm.",
-    parameters: NONE,
+    description: "Danh sách nguyên liệu: tồn kho, đơn vị, giá vốn, giá nhập gần nhất, nhóm. Có thể lọc theo tu_khoa.",
+    parameters: {
+      type: "object",
+      properties: {
+        tu_khoa: { type: "string", description: "Từ khóa tên nguyên liệu cần tìm (bỏ trống = lấy chung)." },
+      },
+    },
     source: "kho_nguyen_lieu",
   },
   {
@@ -88,8 +93,13 @@ export const TOOL_SPECS: ToolSpec[] = [
   },
   {
     name: "thuc_don",
-    description: "Thực đơn: món, giá bán, giá vốn, biên lợi nhuận từng món.",
-    parameters: NONE,
+    description: "Thực đơn: món, giá bán, giá vốn, biên lợi nhuận từng món. Có thể lọc theo tu_khoa.",
+    parameters: {
+      type: "object",
+      properties: {
+        tu_khoa: { type: "string", description: "Từ khóa tên món cần tìm (bỏ trống = lấy thực đơn)." },
+      },
+    },
     source: "thuc_don",
   },
   {
@@ -175,6 +185,10 @@ export function trim(value: unknown, parentKey = ""): unknown {
 function pick(row: unknown, keys: string[]): Record<string, unknown> {
   const src = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
   return Object.fromEntries(keys.filter((k) => k in src).map((k) => [k, src[k]]));
+}
+
+function foldVi(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 }
 
 export function errorCode(e: unknown): string {
@@ -279,19 +293,46 @@ const RUNNERS: Record<string, Runner> = {
     const r = range(args, now);
     return trim(await rpc("inv_waste_overview", { p_from: r.fromDate, p_to: r.toDate }));
   },
-  kho_va_nguyen_lieu: async (_args, rpc) => trim(await rpc("inv_catalog", {})),
+  kho_va_nguyen_lieu: async (args, rpc) => {
+    const tuKhoa = str(args.tu_khoa);
+    const raw = await rpc("inv_catalog", tuKhoa ? { p_search: tuKhoa } : {});
+    if (Array.isArray(raw)) {
+      return {
+        tong_so: raw.length,
+        ...(tuKhoa ? { tu_khoa: tuKhoa } : {}),
+        danh_sach: trim(raw),
+      };
+    }
+    return trim(raw);
+  },
   tuan_yen_tam: async (args, rpc, now) => {
     const r = range(args, now, 7);
     return trim(await rpc("inv_week_review", { p_from: r.fromDate, p_to: r.toDate }));
   },
-  thuc_don: async (_args, rpc) => {
+  thuc_don: async (args, rpc) => {
+    const tuKhoa = str(args.tu_khoa);
     const raw = await rpc("menu_overview", {});
-    const out = trim(raw);
-    const items = (raw as { items?: unknown } | null)?.items;
-    if (out && typeof out === "object" && !Array.isArray(out) && Array.isArray(items)) {
-      return { tong_mon: items.length, ...(out as Record<string, unknown>) };
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      const items = Array.isArray(obj.items) ? obj.items : null;
+      if (items) {
+        const needle = tuKhoa ? foldVi(tuKhoa) : "";
+        const filtered = needle
+          ? items.filter((m) => {
+              const name = String((m as { name?: unknown } | null)?.name ?? "");
+              const cat = String((m as { category?: unknown } | null)?.category ?? "");
+              return foldVi(`${name} ${cat}`).includes(needle);
+            })
+          : items;
+        const out = trim({ ...obj, items: filtered }) as Record<string, unknown>;
+        return {
+          tong_mon: items.length,
+          ...(tuKhoa ? { tu_khoa: tuKhoa, so_khop: filtered.length } : {}),
+          ...out,
+        };
+      }
     }
-    return out;
+    return trim(raw);
   },
   doi_ngu: async (_args, rpc) => formatTeam(await rpc("team_overview", {})),
   danh_sach_quan: async (_args, rpc) => {

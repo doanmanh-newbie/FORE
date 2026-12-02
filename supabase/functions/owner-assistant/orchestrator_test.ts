@@ -204,3 +204,26 @@ test("câu hỏi có mấy quán sau danh_sach_quan → verified", async () => {
   assert.equal(r.verified, true);
   assert.equal(r.answer, "Bạn hiện có 2 quán, đang xem Fore A.");
 });
+
+test("chi_tiet_doi_soat và kho_va_nguyen_lieu gắn target vào sources", async () => {
+  const rpc = (fn: string) =>
+    Promise.resolve(fn === "inv_catalog" ? [{ name: "Sữa tươi", stock: 200 }] : []);
+  const { llm } = scripted([
+    {
+      kind: "tool_calls",
+      calls: [
+        { id: "c1", name: "chi_tiet_doi_soat", args: { shift_id: "shift-99" } },
+        { id: "c2", name: "kho_va_nguyen_lieu", args: { tu_khoa: "Sữa" } },
+      ],
+    },
+    final("Đã kiểm tra ca và sữa.", { sources: ["doi_soat", "kho_nguyen_lieu"] }),
+  ]);
+  const r = await answerQuestion({
+    messages: [{ role: "user", text: "xem ca và sữa" }],
+    rpc,
+    llm,
+    now: NOW,
+  });
+  assert.equal(r.sources.find((s) => s.code === "doi_soat")?.target, "shift-99");
+  assert.equal(r.sources.find((s) => s.code === "kho_nguyen_lieu")?.target, "Sữa");
+});

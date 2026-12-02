@@ -575,6 +575,7 @@ class _VipApprovalSheet extends StatefulWidget {
 
 class _VipApprovalSheetState extends State<_VipApprovalSheet> {
   final _emailInput = TextEditingController();
+  final _limitInput = TextEditingController();
   VipAdminOverview? _overview;
   String? _error;
   bool _loading = true;
@@ -589,6 +590,7 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
   @override
   void dispose() {
     _emailInput.dispose();
+    _limitInput.dispose();
     super.dispose();
   }
 
@@ -600,6 +602,7 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
     try {
       final data = await widget.controller.loadVipAdminList();
       if (!mounted) return;
+      _limitInput.text = '${data.dailyLimit}';
       setState(() {
         _overview = data;
         _loading = false;
@@ -616,6 +619,29 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
         _error = 'Không tải được danh sách yêu cầu VIP.';
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _saveLimit() async {
+    if (_busy) return;
+    final parsed = int.tryParse(_limitInput.text.trim());
+    if (parsed == null || parsed < 1 || parsed > 10000) {
+      setState(() => _error = 'Giới hạn ngày phải từ 1 đến 10.000.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.setDailyLimit(parsed);
+      if (!mounted) return;
+      await _reload();
+    } on AssistantFailure catch (f) {
+      if (!mounted) return;
+      setState(() => _error = f.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -687,6 +713,25 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
                           if (e.isNotEmpty) _decide(e, true);
                         },
                   child: const Text('Mở VIP'),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('ask-fore-admin-limit'),
+                    controller: _limitInput,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Giới hạn lượt/quán/ngày',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  key: const ValueKey('ask-fore-admin-save-limit'),
+                  onPressed: _busy ? null : _saveLimit,
+                  child: const Text('Lưu giới hạn'),
                 ),
               ]),
               if (_error != null) ...[
@@ -891,7 +936,11 @@ class _ReplyCard extends StatelessWidget {
                     style: AppTextStyles.caption),
               ),
               TextButton(
-                onPressed: () => openAssistantDestination(context, source.code),
+                onPressed: () => openAssistantDestination(
+                  context,
+                  source.code,
+                  target: source.target,
+                ),
                 child: const Text('Mở'),
               ),
             ]),

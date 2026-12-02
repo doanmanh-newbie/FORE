@@ -26,9 +26,53 @@ export const SOURCE_LABELS: Record<SourceCode, string> = {
 
 export interface AssistantResponse {
   answer: string;
-  sources: { code: SourceCode; label: string }[];
+  sources: { code: SourceCode; label: string; target?: string }[];
   facts: { label: string; value: string }[];
   verified: boolean;
+}
+
+function extractTargets(
+  toolName: string,
+  args: Record<string, unknown>,
+  data: unknown,
+  targets: Partial<Record<SourceCode, string>>,
+) {
+  if (toolName === "chi_tiet_doi_soat" && typeof args.shift_id === "string" && args.shift_id) {
+    targets.doi_soat = args.shift_id;
+  } else if (toolName === "kho_va_nguyen_lieu" && typeof args.tu_khoa === "string" && args.tu_khoa.trim()) {
+    targets.kho_nguyen_lieu = args.tu_khoa.trim();
+  } else if (toolName === "danh_sach_ca" && data && typeof data === "object") {
+    const items = (data as { items?: unknown[] }).items;
+    if (Array.isArray(items)) {
+      const pending = items.find((it) => {
+        const row = it as { review?: { handled?: unknown }; report?: { overall?: unknown } };
+        return row?.review?.handled !== true && row?.report?.overall !== "ok";
+      }) as { shift?: { shift_id?: unknown } } | undefined;
+      const sid = pending?.shift?.shift_id;
+      if (typeof sid === "string" && sid && !targets.doi_soat) targets.doi_soat = sid;
+    }
+  } else if (toolName === "ra_soat_hom_nay" && data && typeof data === "object") {
+    const d = data as {
+      ca_can_xu_ly?: { items?: unknown[] };
+      nguyen_lieu?: { sap_het?: unknown[] };
+    };
+    const items = d.ca_can_xu_ly?.items;
+    if (Array.isArray(items)) {
+      const pending = items.find((it) => {
+        const row = it as { review?: { handled?: unknown } };
+        return row?.review?.handled !== true;
+      }) as { shift?: { shift_id?: unknown } } | undefined;
+      const sid = pending?.shift?.shift_id;
+      if (typeof sid === "string" && sid && !targets.doi_soat) targets.doi_soat = sid;
+    }
+    const low = d.nguyen_lieu?.sap_het;
+    if (Array.isArray(low) && low.length > 0) {
+      const first = (low[0] as { name?: unknown })?.name;
+      if (typeof first === "string" && first && !targets.kho_nguyen_lieu) {
+        targets.kho_nguyen_lieu = first;
+      }
+    }
+  }
 }
 
 const isSource = (v: unknown): v is SourceCode =>
@@ -51,11 +95,16 @@ export async function answerQuestion(input: {
 
   const results = new Map<string, unknown>(); // tool_call_id → du_lieu
   const used: SourceCode[] = [];
+  const targets: Partial<Record<SourceCode, string>> = {};
   let calls = 0;
 
   const sourcesOf = (fromModel: unknown): AssistantResponse["sources"] => {
     const codes = [...(Array.isArray(fromModel) ? fromModel.filter(isSource) : []), ...used];
-    return [...new Set(codes)].map((code) => ({ code, label: SOURCE_LABELS[code] }));
+    return [...new Set(codes)].map((code) => ({
+      code,
+      label: SOURCE_LABELS[code],
+      ...(targets[code] ? { target: targets[code] } : {}),
+    }));
   };
 
   while (true) {
@@ -72,6 +121,7 @@ export async function answerQuestion(input: {
           const out = await runTool(c.name, c.args ?? {}, rpc, now);
           results.set(c.id, out.du_lieu);
           if (!used.includes(out.source)) used.push(out.source);
+          extractTargets(c.name, c.args ?? {}, out.du_lieu, targets);
           // Kèm tool_call_id để model trỏ facts về đúng lần gọi (Gemini không tự trả id).
           result = { tool_call_id: c.id, ...out };
         } catch (e) {

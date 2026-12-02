@@ -164,3 +164,25 @@ test("danh_sach_quan đếm tong_so_quan và bỏ shop_id/staff_id", async () =>
     ],
   });
 });
+
+test("kho_va_nguyen_lieu và thuc_don lọc theo tu_khoa", async () => {
+  const { rpc, calls } = fakeRpc([
+    { id: "i1", name: "Sữa tươi", stock: 500 },
+  ]);
+  const inv = await runTool("kho_va_nguyen_lieu", { tu_khoa: "Sữa" }, rpc, NOW);
+  assert.equal(calls[0].args?.p_search, "Sữa");
+  assert.equal((inv.du_lieu as { tong_so: number }).tong_so, 1);
+
+  const menuRpc = () =>
+    Promise.resolve({
+      items: [
+        { id: "m1", name: "Trà đào cam sả", category: "Trà" },
+        { id: "m2", name: "Cà phê sữa đá", category: "Cà phê" },
+      ],
+    });
+  const menu = await runTool("thuc_don", { tu_khoa: "ca phe" }, menuRpc, NOW);
+  const mData = menu.du_lieu as { tong_mon: number; so_khop: number; items: { name: string }[] };
+  assert.equal(mData.tong_mon, 2);
+  assert.equal(mData.so_khop, 1);
+  assert.equal(mData.items[0].name, "Cà phê sữa đá");
+});

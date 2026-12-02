@@ -152,5 +152,31 @@ void main() {
     expect(repo.lastDecidedEmail, 'ban@test.vn');
     expect(repo.lastDecidedApprove, isTrue);
     expect(controller.pendingVipCount, 0);
+
+    await controller.setDailyLimit(250);
+    expect(repo.dailyLimit, 250);
+  });
+
+  test('đồng bộ danh sách đoạn chat từ cloud khi mở trên máy khác', () async {
+    final repo = FakeAssistantRepository()
+      ..remoteConversations = [
+        AssistantConversation(
+          id: 'remote-1',
+          title: 'Doanh thu hôm qua?',
+          updatedAt: DateTime.utc(2026, 12, 2, 10),
+          turns: const [
+            AssistantTurn(fromUser: true, text: 'Doanh thu hôm qua?'),
+            AssistantTurn(fromUser: false, text: '1.500.000đ'),
+          ],
+        ),
+      ];
+    final controller = AssistantController(
+      repo,
+      historyStore: AssistantHistoryStore.memory(),
+      historyKey: 'shop-1',
+    );
+    await controller.load();
+    expect(controller.turns, isEmpty);
+    expect(controller.conversations.single.id, 'remote-1');
   });
 }

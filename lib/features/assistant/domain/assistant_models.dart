@@ -22,11 +22,21 @@ enum AssistantSourceCode {
 }
 
 class AssistantSource {
-  const AssistantSource({required this.code, required this.label});
+  const AssistantSource({
+    required this.code,
+    required this.label,
+    this.target,
+  });
+
   final AssistantSourceCode code;
   final String label;
+  final String? target;
 
-  Map<String, dynamic> toJson() => {'code': code.wire, 'label': label};
+  Map<String, dynamic> toJson() => {
+        'code': code.wire,
+        'label': label,
+        if (target != null && target!.isNotEmpty) 'target': target,
+      };
 }
 
 class AssistantFact {
@@ -52,7 +62,15 @@ class AssistantReply {
       if (row is! Map) continue;
       final code = AssistantSourceCode.fromWire(row['code']);
       if (code == null) continue;
-      sources.add(AssistantSource(code: code, label: '${row['label'] ?? ''}'));
+      final rawTarget = row['target'];
+      final target = rawTarget is String && rawTarget.trim().isNotEmpty
+          ? rawTarget.trim()
+          : null;
+      sources.add(AssistantSource(
+        code: code,
+        label: '${row['label'] ?? ''}',
+        target: target,
+      ));
     }
     final facts = (json['facts'] as List<dynamic>? ?? const [])
         .whereType<Map>()
@@ -267,6 +285,7 @@ class VipAdminOverview {
   const VipAdminOverview({
     required this.requests,
     required this.vips,
+    this.dailyLimit = 50,
   });
 
   factory VipAdminOverview.fromJson(Map<String, dynamic> json) =>
@@ -281,8 +300,10 @@ class VipAdminOverview {
             if (row is Map)
               VipEmailEntry.fromJson(Map<String, dynamic>.from(row)),
         ],
+        dailyLimit: (json['daily_limit'] as num?)?.toInt() ?? 50,
       );
 
   final List<VipRequestEntry> requests;
   final List<VipEmailEntry> vips;
+  final int dailyLimit;
 }

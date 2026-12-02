@@ -11,8 +11,13 @@ import '../domain/assistant_models.dart';
 
 /// Mở màn nguồn của một câu trả lời. Tab trang chủ: gửi yêu cầu cho trang chủ
 /// (trang chủ tự quay về trang đầu rồi đổi tab); màn con: push lên trên màn Hỏi Fore.
-void openAssistantDestination(BuildContext context, AssistantSourceCode code) {
-  void tab(int index) => context.read<OwnerTabRequests>().request(index);
+void openAssistantDestination(
+  BuildContext context,
+  AssistantSourceCode code, {
+  String? target,
+}) {
+  void tab(int index, {String? shiftTarget}) =>
+      context.read<OwnerTabRequests>().request(index, target: shiftTarget);
   void push(Widget screen) => Navigator.of(context)
       .push<void>(MaterialPageRoute<void>(builder: (_) => screen));
 
@@ -20,7 +25,7 @@ void openAssistantDestination(BuildContext context, AssistantSourceCode code) {
     case AssistantSourceCode.tongQuan:
       tab(0);
     case AssistantSourceCode.doiSoat:
-      tab(1);
+      tab(1, shiftTarget: target);
     case AssistantSourceCode.thucDon:
       tab(2);
     case AssistantSourceCode.kho:
@@ -28,7 +33,7 @@ void openAssistantDestination(BuildContext context, AssistantSourceCode code) {
     case AssistantSourceCode.khoHaoHut:
       push(const WasteOverviewScreen());
     case AssistantSourceCode.khoNguyenLieu:
-      push(const IngredientListScreen());
+      push(IngredientListScreen(initialSearch: target));
     case AssistantSourceCode.khoTuan:
       push(const WeekReviewScreen());
     case AssistantSourceCode.nhanVien:

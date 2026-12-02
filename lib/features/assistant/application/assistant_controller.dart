@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../data/assistant_history_store.dart';
@@ -48,12 +50,35 @@ class AssistantController extends ChangeNotifier {
   Future<void> load() async {
     if (_disposed) return;
     if (_historyStore != null) {
-      final list = await _historyStore.loadConversations(_historyKey);
+      final local = await _historyStore.loadConversations(_historyKey);
       if (_disposed) return;
-      _conversations = list;
-      notifyListeners();
+      if (local.isNotEmpty) {
+        _conversations = local;
+        notifyListeners();
+      }
     }
+    final remoteFuture = _repository.listConversations();
     await refreshAccess();
+    final remote = await remoteFuture;
+    if (_disposed || remote.isEmpty) return;
+    final merged = <String, AssistantConversation>{
+      for (final c in _conversations) c.id: c,
+    };
+    for (final c in remote) {
+      final existing = merged[c.id];
+      if (existing == null || c.updatedAt.isAfter(existing.updatedAt)) {
+        merged[c.id] = c;
+      }
+    }
+    final sorted = merged.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    _conversations = sorted;
+    if (_historyStore != null) {
+      for (final c in remote) {
+        await _historyStore.saveConversation(_historyKey, c);
+      }
+    }
+    if (!_disposed) notifyListeners();
   }
 
   /// Bắt đầu đoạn chat mới trống (giữ nguyên các đoạn chat cũ trong danh sách).
@@ -89,6 +114,7 @@ class AssistantController extends ChangeNotifier {
     }
     notifyListeners();
     await _historyStore?.deleteConversation(_historyKey, id);
+    await _repository.deleteConversation(id);
   }
 
   Future<void> refreshAccess() async {
@@ -146,6 +172,8 @@ class AssistantController extends ChangeNotifier {
     await refreshAccess();
   }
 
+  Future<void> setDailyLimit(int limit) => _repository.setDailyLimit(limit);
+
   Future<void> clearHistory() async {
     if (_sending || _disposed) return;
     _activeConversationId = null;
@@ -154,11 +182,11 @@ class AssistantController extends ChangeNotifier {
     _error = null;
     notifyListeners();
     await _historyStore?.clearAll(_historyKey);
+    await _repository.clearConversations();
   }
 
   Future<void> _saveCurrentConversation() async {
-    final store = _historyStore;
-    if (store == null || _turns.isEmpty) return;
+    if (_turns.isEmpty) return;
     final id = _activeConversationId ??=
         'c_${DateTime.now().microsecondsSinceEpoch}_${++_idSeq}';
     final firstUser = _turns.firstWhere(
@@ -173,7 +201,8 @@ class AssistantController extends ChangeNotifier {
     );
     _conversations = [conv, ..._conversations.where((c) => c.id != id)];
     if (!_disposed) notifyListeners();
-    await store.saveConversation(_historyKey, conv);
+    await _historyStore?.saveConversation(_historyKey, conv);
+    await _repository.saveConversation(conv);
   }
 
   Future<void> send(String text) async {
@@ -183,7 +212,7 @@ class AssistantController extends ChangeNotifier {
     _sending = true;
     _error = null;
     notifyListeners();
-    await _saveCurrentConversation();
+    unawaited(_saveCurrentConversation());
     try {
       final reply = await _repository.ask(List.unmodifiable(_turns));
       if (_disposed) return;
