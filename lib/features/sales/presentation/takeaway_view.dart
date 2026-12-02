@@ -17,7 +17,7 @@ import '../application/takeaway_controller.dart';
 import '../domain/sales_models.dart';
 
 /// Tab "Mang đi" (thiết kế "Home / Take-away"): đơn chưa xong, cũ nhất ở trên.
-/// Nút "Xong" trên từng đơn; bấm xong thì đơn biến mất khỏi danh sách.
+/// Đơn đã thu tiền có nút "Xong" (bấm xong thì đơn biến mất); đơn chưa thu có nút "Thu tiền".
 class TakeawayView extends StatelessWidget {
   const TakeawayView({
     super.key,
@@ -211,15 +211,19 @@ class _OrderCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 // Nút phụ (nền rêu nhạt): mỗi thẻ một nút, không tranh với "Tạo đơn".
+                // Đơn chưa thu tiền thì phải thu trước: nếu cho bấm "Xong", đơn biến mất
+                // khỏi danh sách mà bill vẫn mở và chặn đóng ca.
                 Align(
                   alignment: Alignment.centerRight,
                   child: ForeButton(
-                    label: 'Xong',
-                    icon: Icons.check_rounded,
+                    label: order.isPaid ? 'Xong' : 'Thu tiền',
+                    icon: order.isPaid
+                        ? Icons.check_rounded
+                        : Icons.payments_outlined,
                     variant: ForeButtonVariant.tonal,
                     expand: false,
                     height: 48,
-                    onPressed: busy ? null : onDone,
+                    onPressed: busy ? null : (order.isPaid ? onDone : onOpen),
                   ),
                 ),
               ],

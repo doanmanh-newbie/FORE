@@ -25,13 +25,10 @@ class _TeamData {
   final MyPermissions me;
 }
 
-/// Quyền thao tác lên một thành viên, khớp với luật ở database (`_can_manage_member`):
-/// không động vào chủ quán, vào chính mình; quản lý khác chỉ chủ mới đổi được.
+/// Chỉ còn 2 vai trò: Chủ quán và Nhân viên. Chỉ chủ quán thu hồi được nhân viên
+/// (không động vào chủ quán và chính mình).
 bool canManageMember(MyPermissions me, TeamMember target) =>
-    me.can('members.manage') &&
-    !target.isOwner &&
-    !target.isMe &&
-    (me.isOwner || target.jobRole != JobRole.manager);
+    me.isOwner && !target.isOwner && !target.isMe;
 
 class TeamHubScreen extends StatefulWidget {
   const TeamHubScreen({super.key});
@@ -159,7 +156,7 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
                   ]),
                   Text(
                     [
-                      i.jobRole.label,
+                      'Nhân viên',
                       if (i.phone != null) i.phone!,
                       if (i.email != null) i.email!,
                     ].join(' · '),
@@ -244,15 +241,7 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
-  JobRole _role = JobRole.staff;
-  final Map<JobRole, RoleConfig> _configs = {};
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadConfig(_role);
-  }
 
   @override
   void dispose() {
@@ -260,12 +249,6 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
     _phone.dispose();
     _email.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadConfig(JobRole role) async {
-    if (_configs.containsKey(role)) return;
-    final c = await guarded(context, () => _repo.roleConfig(role));
-    if (c != null && mounted) setState(() => _configs[role] = c);
   }
 
   Future<void> _send() async {
@@ -280,7 +263,6 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
       context,
       () => _repo.invite(
         fullName: _name.text,
-        role: _role,
         phone: _phone.text,
         email: _email.text,
       ),
@@ -296,10 +278,9 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cfg = _configs[_role];
     return KhoPage(
       title: 'Mời nhân viên',
-      subtitle: 'Chọn vai trò trước, quyền chi tiết chỉnh ở "Vai trò và phân quyền"',
+      subtitle: 'Nhân viên được bán hàng, mở/đóng ca và ghi nhận kho',
       bottom: PrimaryButton(label: 'Gửi lời mời', loading: _busy, onPressed: _send),
       body: LazyListView(
         padding: const EdgeInsets.all(AppSizes.pagePadding),
@@ -316,58 +297,8 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
               controller: _email,
               keyboardType: TextInputType.emailAddress),
           const SizedBox(height: 16),
-          Text('Vai trò *', style: AppTextStyles.label),
-          const SizedBox(height: 6),
-          SegmentedButton<JobRole>(
-            segments: [
-              for (final r in JobRole.values)
-                ButtonSegment(value: r, label: Text(r.label)),
-            ],
-            selected: {_role},
-            onSelectionChanged: (s) {
-              setState(() => _role = s.first);
-              _loadConfig(s.first);
-            },
-          ),
-          const SizedBox(height: 12),
-          KhoCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const KhoEyebrow('Vai trò này được phép'),
-                const SizedBox(height: 8),
-                Text('Bán hàng, in hóa đơn, mở và chốt ca của mình (luôn có).',
-                    style: AppTextStyles.caption),
-                if (cfg == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text('Đang tải quyền…', style: AppTextStyles.caption),
-                  )
-                else
-                  for (final p in permissionCatalog)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Row(children: [
-                        Icon(
-                          cfg.allowed(p.key)
-                              ? Icons.check_circle_outline_rounded
-                              : Icons.block_rounded,
-                          size: 18,
-                          color: cfg.allowed(p.key)
-                              ? AppColors.statusHealthy
-                              : AppColors.textSecondary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: Text(p.label, style: AppTextStyles.body)),
-                      ]),
-                    ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
           const KhoNote(
-              'Người được mời xác nhận bằng số điện thoại. Bạn có thể đổi vai trò hoặc thu hồi bất cứ lúc nào, lịch sử vẫn được giữ.'),
+              'Người được mời xác nhận bằng số điện thoại. Bạn có thể thu hồi bất cứ lúc nào, lịch sử vẫn được giữ.'),
         ],
       ),
     );
@@ -375,7 +306,7 @@ class _InviteMemberScreenState extends State<InviteMemberScreen> {
 }
 
 // ======================================================================
-// Hồ sơ thành viên: đổi vai trò, thu hồi
+// Hồ sơ thành viên: thu hồi
 // ======================================================================
 class MemberProfileScreen extends StatefulWidget {
   const MemberProfileScreen({super.key, required this.member, required this.me});
@@ -389,26 +320,10 @@ class MemberProfileScreen extends StatefulWidget {
 
 class _MemberProfileScreenState extends State<MemberProfileScreen> {
   late final SettingsRepository _repo = context.read<SettingsRepository>();
-  late JobRole _role = widget.member.jobRole;
   late bool _active = widget.member.active;
   bool _busy = false;
 
   bool get _canManage => canManageMember(widget.me, widget.member);
-
-  Future<void> _changeRole(JobRole role) async {
-    final previous = _role;
-    setState(() => _role = role);
-    final ok = await guarded(context, () async {
-      await _repo.setMemberRole(widget.member.staffId, role);
-      return true;
-    });
-    if (!mounted) return;
-    if (ok == true) {
-      showNotice(context, 'Đã đổi vai trò thành ${role.label}.');
-    } else {
-      setState(() => _role = previous);
-    }
-  }
 
   Future<void> _revoke() async {
     var understood = false;
@@ -458,7 +373,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     final m = widget.member;
     return KhoPage(
       title: m.fullName,
-      subtitle: '${m.isOwner ? 'Chủ quán' : _role.label}${_active ? '' : ' · Đã nghỉ'}',
+      subtitle: '${m.isOwner ? 'Chủ quán' : 'Nhân viên'}${_active ? '' : ' · Đã nghỉ'}',
       body: LazyListView(
         padding: const EdgeInsets.all(AppSizes.pagePadding),
         children: [
@@ -479,24 +394,10 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             const Padding(
               padding: EdgeInsets.only(top: 12),
               child: KhoNote(
-                  'Chủ quán luôn có mọi quyền và không thể bị hạ hay thu hồi.',
+                  'Chủ quán luôn có mọi quyền và không thể bị thu hồi.',
                   icon: Icons.shield_outlined),
             ),
           if (_canManage && _active) ...[
-            const KhoSectionTitle('Vai trò'),
-            SegmentedButton<JobRole>(
-              segments: [
-                for (final r in JobRole.values)
-                  ButtonSegment(
-                    value: r,
-                    label: Text(r.label),
-                    // Chỉ chủ quán mới được đặt "Quản lý".
-                    enabled: r != JobRole.manager || widget.me.isOwner,
-                  ),
-              ],
-              selected: {_role},
-              onSelectionChanged: (s) => _changeRole(s.first),
-            ),
             const SizedBox(height: 20),
             SecondaryButton(
                 label: _busy ? 'Đang thu hồi…' : 'Thu hồi quyền truy cập',
@@ -509,7 +410,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             const Padding(
               padding: EdgeInsets.only(top: 12),
               child: KhoNote(
-                  'Bạn chưa có quyền đổi vai trò hay thu hồi thành viên này.'),
+                  'Chỉ chủ quán mới thu hồi được thành viên.'),
             ),
         ],
       ),

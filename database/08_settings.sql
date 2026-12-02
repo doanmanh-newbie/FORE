@@ -115,14 +115,11 @@ end $$;
 drop trigger if exists shops_seed_roles on shops;
 create trigger shops_seed_roles after insert on shops for each row execute function roles_seed_trg();
 
+-- Chỉ còn 2 vai trò: Chủ quán có mọi quyền; Nhân viên chỉ ghi nhận kho (nhập hàng, hao hụt, kiểm kê).
+-- Bảng role_permissions / job_role giữ lại cho dữ liệu cũ nhưng không còn được đọc.
 create or replace function app_can(p_perm text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select app_is_owner() or coalesce((
-    select rp.allowed
-      from staff s
-      join role_permissions rp on rp.shop_id = s.shop_id and rp.job_role = s.job_role and rp.permission = p_perm
-     where s.id = app_staff_id()
-  ), false)
+  select app_is_owner() or (p_perm = 'inventory.record' and app_staff_id() is not null)
 $$;
 
 -- Cổng kiểm tra quyền cho hàm có quyền theo vai trò. Trả về id thành viên đang gọi.

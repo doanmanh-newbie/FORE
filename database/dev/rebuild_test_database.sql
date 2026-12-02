@@ -775,6 +775,11 @@ begin
   -- nên không thể có bill mới chen vào giữa lúc kiểm tra và lúc đóng ca.
   perform 1 from shifts where id = v_shift and status = 'open' for update;
   if not found then raise exception 'NO_OPEN_SHIFT'; end if;   -- máy khác vừa đóng ca
+  -- Bill trống (mở bàn/đơn rồi bỏ, không còn món nào) không có tiền: tự hủy thay vì bắt nhân viên đi tìm.
+  update bills b set status = 'cancelled', cancelled_by = v_me, cancelled_at = now(),
+                     cancel_reason = 'Tự hủy khi đóng ca: bill không có món'
+   where b.shift_id = v_shift and b.status = 'open'
+     and not exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null);
   if exists (select 1 from bills where shift_id = v_shift and status = 'open') then
     raise exception 'OPEN_BILLS_REMAIN';   -- phải thanh toán hoặc hủy hết bill đang mở
   end if;
@@ -1580,6 +1585,11 @@ begin
   if v_uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   if coalesce(btrim(p_shop_name), '') = '' then raise exception 'SHOP_NAME_REQUIRED'; end if;
   if coalesce(btrim(p_owner_name), '') = '' then raise exception 'NAME_REQUIRED'; end if;
+  -- Tài khoản nhân viên không được tạo quán (chỉ vào quán bằng mã / lời mời).
+  if exists (select 1 from auth.users u
+              where u.id = v_uid and u.raw_app_meta_data->>'fore_account_kind' = 'staff') then
+    raise exception 'STAFF_CANNOT_CREATE_SHOP';
+  end if;
   insert into shops (name, created_by) values (btrim(p_shop_name), v_uid) returning id into v_shop;
   insert into staff (shop_id, auth_user_id, full_name, role) values (v_shop, v_uid, btrim(p_owner_name), 'owner');
   insert into user_settings (auth_user_id, active_shop_id) values (v_uid, v_shop)
@@ -2065,7 +2075,9 @@ begin
   perform _require_staff();
   v_shift := _open_shift_id();
   return query select
-    (select count(*)::integer from bills b where b.shift_id = v_shift and b.status = 'open'),
+    -- Bill trống (chưa có món nào còn hiệu lực) không tính: close_shift tự hủy chúng.
+    (select count(*)::integer from bills b where b.shift_id = v_shift and b.status = 'open'
+        and exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null)),
     (select count(*)::integer from ingredients i
       where i.active and i.shop_id = app_shop_id() and not i.weekly_check
         and not exists (select 1 from stock_counts c
@@ -2111,7 +2123,9 @@ begin
                               group by mi.name) x), '')
       from bills b
      where b.shop_id = app_shop_id() and b.shift_id = v_shift and b.bill_type = 'take_away'
-       and b.prep_done_at is null and b.status <> 'cancelled'
+       and b.status <> 'cancelled'
+       -- Đơn chưa thu tiền vẫn phải hiện dù đã bấm "Xong" (nếu ẩn đi thì không ai thấy mà vẫn chặn đóng ca).
+       and (b.prep_done_at is null or b.status = 'open')
      order by b.opened_at, b.bill_no;
 end $$;
 
@@ -2305,6 +2319,14 @@ begin
                         and i.status in ('pending','accepted','declined')) then
         continue;
       end if;
+    elsif v_key like 'join:%' then
+      -- Nhân viên tự vào quán bằng mã (khóa = id dòng audit_log join_by_code)
+      if v_key !~ '^join:[0-9]{1,18}$' then continue; end if;
+      if not exists (select 1 from audit_log a
+                      where a.id = substring(v_key from 6)::bigint and a.shop_id = v_shop
+                        and a.action = 'join_by_code') then
+        continue;
+      end if;
     elsif v_key like 'shift:%' then
       begin v_id := substring(v_key from 7)::uuid;
       exception when invalid_text_representation then continue; end;
@@ -2496,6 +2518,23 @@ begin
        where shop_id = v_shop and status in ('pending','accepted','declined')
        order by coalesce(responded_at, created_at) desc limit 20
     ) i;
+
+  -- Nhân viên tự vào quán bằng mã quán: chủ cần biết ngay để kiểm tra người lạ / phân quyền.
+  v_notifications := v_notifications || coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', 'join:' || a.id::text,
+             'kind', 'invite',
+             'title', coalesce(st.full_name, 'Nhân viên') || ' vừa vào quán bằng mã',
+             'body', coalesce(st.full_name, 'Một nhân viên')
+                     || ' đã nhập mã quán và tham gia với vai trò nhân viên. Nếu không quen, hãy gỡ khỏi quán.',
+             'occurred_at', a.at,
+             'read', exists (select 1 from owner_notification_reads nr
+                              where nr.shop_id = v_shop and nr.notification_key = 'join:' || a.id::text)
+           ) order by a.at desc)
+      from (select * from audit_log
+             where shop_id = v_shop and action = 'join_by_code'
+             order by at desc limit 20) a
+      left join staff st on st.id = a.entity_id), '[]'::jsonb);
 
   for v_event in select value from jsonb_array_elements(v_reports) loop
     if coalesce(v_event -> 'report' -> 'summary' ->> 'overall', '') not in ('warn', 'alert')
@@ -6292,14 +6331,11 @@ end $$;
 drop trigger if exists shops_seed_roles on shops;
 create trigger shops_seed_roles after insert on shops for each row execute function roles_seed_trg();
 
+-- Chỉ còn 2 vai trò: Chủ quán có mọi quyền; Nhân viên chỉ ghi nhận kho (nhập hàng, hao hụt, kiểm kê).
+-- Bảng role_permissions / job_role giữ lại cho dữ liệu cũ nhưng không còn được đọc.
 create or replace function app_can(p_perm text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select app_is_owner() or coalesce((
-    select rp.allowed
-      from staff s
-      join role_permissions rp on rp.shop_id = s.shop_id and rp.job_role = s.job_role and rp.permission = p_perm
-     where s.id = app_staff_id()
-  ), false)
+  select app_is_owner() or (p_perm = 'inventory.record' and app_staff_id() is not null)
 $$;
 
 -- Cổng kiểm tra quyền cho hàm có quyền theo vai trò. Trả về id thành viên đang gọi.
@@ -7405,6 +7441,24 @@ begin
   return new;
 end $$;
 
+-- Nhân viên tự vào quán bằng mã quán (join_shop_by_code ghi audit_log 'join_by_code').
+create or replace function _notify_staff_joined() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if new.action = 'join_by_code' then
+    select l.full_name into v_name from _staff_label(new.entity_id) l;
+    perform _queue_owner_notification(new.shop_id, 'staff_joined', 'Nhân viên mới vào quán',
+      coalesce(v_name, 'Một nhân viên') || ' vừa nhập mã quán và tham gia quán. Mở Fore để xem hoặc gỡ nếu không quen.',
+      jsonb_build_object('staff_id', new.entity_id));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists notify_staff_joined on audit_log;
+create trigger notify_staff_joined after insert on audit_log
+  for each row when (new.action = 'join_by_code') execute function _notify_staff_joined();
+
 drop trigger if exists notify_shift_closed on shifts;
 create trigger notify_shift_closed after update of status on shifts
   for each row execute function _notify_shift_closed();
@@ -7432,7 +7486,7 @@ create policy owner_notifications_owner_read on owner_notifications for select t
   using (shop_id = (select app_shop_id()) and (select app_is_owner()));
 
 revoke all on function _queue_owner_notification(uuid, text, text, text, jsonb), _staff_label(uuid),
-  _notify_shift_closed(), _notify_paid_bill_cancelled(), _notify_inventory_request()
+  _notify_shift_closed(), _notify_paid_bill_cancelled(), _notify_inventory_request(), _notify_staff_joined()
   from public, anon, authenticated;
 revoke all on function register_fcm_token(text, text), unregister_fcm_token(text) from public, anon;
 grant execute on function register_fcm_token(text, text), unregister_fcm_token(text) to authenticated;

@@ -11,7 +11,8 @@ import '../../auth/application/session_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../shift/application/shift_controller.dart';
 
-/// Bảng chọn quán: người làm nhiều quán chuyển qua lại; có lối "Tạo quán mới".
+/// Bảng chọn quán: người làm nhiều quán chuyển qua lại. Chủ có "Tạo quán mới",
+/// nhân viên có "Vào quán khác bằng mã".
 Future<void> showShopSwitcher(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -87,6 +88,8 @@ class _SwitcherSheetState extends State<_SwitcherSheet> {
   @override
   Widget build(BuildContext context) {
     final shops = _shops;
+    final isOwnerAccount =
+        (shops ?? const <SessionShop>[]).any((s) => s.role.isOwner);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
@@ -149,14 +152,25 @@ class _SwitcherSheetState extends State<_SwitcherSheet> {
                         fontSize: AppFontSizes.s13)),
               ),
             const Divider(height: 24),
-            TextButton.icon(
-              onPressed: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).pushNamed(AppRoutes.createShop);
-              },
-              icon: const Icon(Icons.add_business_outlined),
-              label: const Text('Tạo quán mới'),
-            ),
+            // Chủ quán: tạo thêm quán. Nhân viên: không được tạo quán, chỉ vào quán khác bằng mã.
+            if (isOwnerAccount)
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).pushNamed(AppRoutes.createShop);
+                },
+                icon: const Icon(Icons.add_business_outlined),
+                label: const Text('Tạo quán mới'),
+              )
+            else
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).pushNamed(AppRoutes.inbox);
+                },
+                icon: const Icon(Icons.vpn_key_outlined),
+                label: const Text('Vào quán khác bằng mã'),
+              ),
           ],
         ),
       ),

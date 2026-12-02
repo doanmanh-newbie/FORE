@@ -80,10 +80,6 @@ class FakeSettingsRepository implements SettingsRepository {
       calls.add('revoke:$staffId');
 
   @override
-  Future<void> setMemberRole(String staffId, JobRole role) async =>
-      calls.add('role:$staffId:${role.code}');
-
-  @override
   Future<DateTime> resendInvite(String inviteId) async {
     calls.add('resend:$inviteId');
     return DateTime.now();
@@ -106,10 +102,6 @@ class FakeSettingsRepository implements SettingsRepository {
   Future<AuditFeed> auditFeed(DateTime from, DateTime to,
           {String? actorId}) async =>
       const AuditFeed(actors: [], events: []);
-
-  @override
-  Future<RoleConfig> roleConfig(JobRole role) async =>
-      RoleConfig(role: role, members: const [], permissions: const {});
 
   @override
   Future<List<Branch>> branches() async => const [];

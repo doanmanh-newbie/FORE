@@ -20,57 +20,39 @@ TeamMember _member({
 
 void main() {
   group('quyền', () {
-    test('chủ quán luôn có mọi quyền; vai trò khác chỉ có quyền được cấp', () {
+    test('chủ quán luôn có mọi quyền; nhân viên chỉ có quyền được cấp', () {
       final owner = MyPermissions.fromJson({'is_owner': true, 'permissions': {}});
       expect(owner.can('data.export'), isTrue);
-      expect(owner.can('bat-ky-quyen-nao'), isTrue);
-
-      final mgr = MyPermissions.fromJson({
+      final staff = MyPermissions.fromJson({
         'is_owner': false,
-        'job_role': 'manager',
-        'permissions': {'members.manage': true, 'data.export': false},
+        'permissions': {'inventory.record': true},
       });
-      expect(mgr.jobRole, JobRole.manager);
-      expect(mgr.can('members.manage'), isTrue);
-      expect(mgr.can('data.export'), isFalse);
-      expect(mgr.can('chua-co'), isFalse);
+      expect(staff.can('inventory.record'), isTrue);
+      expect(staff.can('members.manage'), isFalse);
     });
 
-    test('vai trò lạ rơi về Nhân viên (ít quyền nhất)', () {
-      expect(JobRole.parse('ceo'), JobRole.staff);
-      expect(JobRole.parse(null), JobRole.staff);
-      expect(JobRole.parse('cashier').label, 'Thu ngân');
-    });
-
-    test('danh mục quyền không trùng khóa và có khóa nhạy cảm', () {
-      final keys = permissionCatalog.map((p) => p.key).toList();
-      expect(keys.toSet().length, keys.length);
-      expect(permissionCatalog.where((p) => p.sensitive), isNotEmpty);
+    test('chỉ còn vai trò Nhân viên: giá trị cũ (quản lý, thu ngân) đều là Nhân viên', () {
+      expect(JobRole.parse('manager'), JobRole.staff);
+      expect(JobRole.parse('cashier'), JobRole.staff);
+      expect(JobRole.parse(null).label, 'Nhân viên');
     });
   });
 
-  group('canManageMember khớp luật ở database', () {
+  group('canManageMember: chỉ chủ quán thu hồi được nhân viên', () {
     final owner = MyPermissions.fromJson({'is_owner': true});
-    final mgr = MyPermissions.fromJson({
+    final staff = MyPermissions.fromJson({
       'is_owner': false,
-      'job_role': 'manager',
       'permissions': {'members.manage': true},
     });
-    final noPerm = MyPermissions.fromJson({'is_owner': false, 'permissions': {}});
 
     test('không ai động vào chủ quán hay chính mình', () {
       expect(canManageMember(owner, _member(role: 'owner')), isFalse);
       expect(canManageMember(owner, _member(me: true)), isFalse);
     });
 
-    test('chủ quản lý được quản lý khác; quản lý chỉ quản lý cấp dưới', () {
-      expect(canManageMember(owner, _member(job: 'manager')), isTrue);
-      expect(canManageMember(mgr, _member(job: 'manager')), isFalse);
-      expect(canManageMember(mgr, _member(job: 'cashier')), isTrue);
-    });
-
-    test('không có quyền thành viên thì không thao tác được', () {
-      expect(canManageMember(noPerm, _member()), isFalse);
+    test('chủ thu hồi được nhân viên; nhân viên thì không', () {
+      expect(canManageMember(owner, _member()), isTrue);
+      expect(canManageMember(staff, _member()), isFalse);
     });
   });
 

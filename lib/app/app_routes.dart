@@ -18,12 +18,11 @@ import '../features/auth/presentation/welcome_screen.dart';
 import '../features/home/role_home_screen.dart';
 import '../features/shift/presentation/open_shift_screen.dart';
 import '../features/shop/application/inbox_controller.dart';
-import '../features/shop/application/team_controller.dart';
 import '../features/shop/domain/shop_repository.dart';
 import '../features/shop/presentation/create_shop_screen.dart';
 import '../features/shop/presentation/empty_space_screen.dart';
 import '../features/shop/presentation/inbox_screen.dart';
-import '../features/shop/presentation/team_screen.dart';
+import '../features/settings/presentation/team_screens.dart';
 import '../features/auth/presentation/membership_revoked_screen.dart';
 import '../core/design/gallery_screen.dart';
 
@@ -103,10 +102,8 @@ abstract final class AppRoutes {
             ..startPolling(),
           child: const InboxScreen(),
         ),
-      team => ChangeNotifierProvider(
-          create: (ctx) => TeamController(ctx.read<ShopRepository>()),
-          child: const TeamScreen(),
-        ),
+      // Một màn Nhân sự duy nhất (mã quán, mời, lời mời, thu hồi).
+      team => const TeamHubScreen(),
       membershipRevoked => const MembershipRevokedScreen(),
       _ => const SplashScreen(),
     };

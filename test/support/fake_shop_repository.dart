@@ -6,17 +6,13 @@ import 'package:fore/features/shop/domain/shop_repository.dart';
 class FakeShopRepository implements ShopRepository {
   List<ShopMembership> shops = [];
   List<Invite> invites = [];
-  List<TeamMember> members = [];
-  List<PendingInvite> pending = [];
   AppFailure? failure;
   String? selectedShopId;
   String? createdShopName;
   String? createdOwnerName;
   final acceptedInviteIds = <String>[];
   final declinedInviteIds = <String>[];
-  int inviteStaffCalls = 0;
   int myInvitesCalls = 0;
-  int teamCalls = 0;
 
   @override
   Future<void> createShop(
@@ -58,32 +54,6 @@ class FakeShopRepository implements ShopRepository {
     declinedInviteIds.add(inviteId);
     invites = invites.where((i) => i.id != inviteId).toList();
   }
-
-  @override
-  Future<List<TeamMember>> team() async {
-    teamCalls++;
-    if (failure != null) throw failure!;
-    return members;
-  }
-
-  @override
-  Future<List<PendingInvite>> inviteHistory() async {
-    if (failure != null) throw failure!;
-    return pending;
-  }
-
-  @override
-  Future<void> inviteStaff({
-    String? phone,
-    required String fullName,
-    String? email,
-  }) async {
-    if (failure != null) throw failure!;
-    inviteStaffCalls++;
-  }
-
-  @override
-  Future<void> cancelInvite(String inviteId) async {}
 
   /// Mã quán hiện tại; nhập đúng mã này thì "vào quán".
   String joinCode = 'ABC234';

@@ -403,7 +403,6 @@ void main() {
     'Khu vực và bàn',
     'Quản lý chi nhánh',
     'Nhân sự',
-    'Vai trò và phân quyền',
     'Nhà cung cấp',
     'Phiếu nhập hàng',
     'Nguyên liệu',

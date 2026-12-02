@@ -133,6 +133,8 @@ const databaseMessages = <String, String>{
   'ITEM_UNAVAILABLE': 'Món này đã ngừng bán.',
   'REASON_REQUIRED': 'Hãy nhập lý do.',
   'DISCOUNT_INVALID': 'Giảm giá không hợp lệ.',
+  'STAFF_CANNOT_CREATE_SHOP':
+      'Tài khoản nhân viên không tạo được quán. Hãy nhập mã quán do chủ gửi.',
   'OPEN_BILLS_REMAIN': 'Còn bill đang mở. Hãy xử lý hết rồi đóng ca.',
   'MISSING_CLOSE_COUNTS': 'Chưa đếm hết nguyên liệu cuối ca.',
   'KIND_INVALID': 'Loại kiểm kê không hợp lệ.',

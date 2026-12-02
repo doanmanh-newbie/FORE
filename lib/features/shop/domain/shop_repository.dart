@@ -24,18 +24,6 @@ abstract interface class ShopRepository {
   Future<void> joinShopByCode(String code);
 
   // ---- Chủ quán ----
-  Future<List<TeamMember>> team();
-  Future<List<PendingInvite>> inviteHistory();
-
-  /// Mời nhân viên bằng số điện thoại (`phone` nhập thế nào cũng được, database chuẩn hóa).
-  Future<void> inviteStaff({
-    String? phone,
-    required String fullName,
-    String? email,
-  });
-
-  Future<void> cancelInvite(String inviteId);
-
   /// Mã quán để nhân viên tự vào; `regenerate` đổi mã mới (mã cũ hết dùng được).
   Future<String> shopJoinCode({bool regenerate = false});
 }

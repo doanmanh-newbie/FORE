@@ -13,7 +13,6 @@ import '../../../core/widgets/notify.dart';
 import '../../../core/widgets/ops_icon.dart';
 import '../../../core/widgets/page_scaffold.dart';
 import '../../auth/application/session_controller.dart';
-import '../../auth/domain/auth_models.dart';
 import '../../shift/application/shift_controller.dart';
 import '../application/inbox_controller.dart';
 import 'invite_list.dart';
@@ -50,8 +49,6 @@ class _EmptySpaceScreenState extends State<EmptySpaceScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<SessionController>().state;
     final user = state is SessionAwaitingInvite ? state.user : null;
-    final maybeOwner = state is SessionAwaitingInvite &&
-        state.context.accountKind == AccountKind.unknown;
     final inviteCount = context.watch<InboxController>().invites.length;
 
     Widget icon(Widget child, {int badge = 0}) =>
@@ -86,7 +83,6 @@ class _EmptySpaceScreenState extends State<EmptySpaceScreen> {
         _ => _MoreTab(
             name: user?.displayName ?? '',
             contact: user?.contact ?? '',
-            maybeOwner: maybeOwner,
             onSignOut: _signOut,
           ),
       },
@@ -194,13 +190,11 @@ class _MoreTab extends StatelessWidget {
   const _MoreTab({
     required this.name,
     required this.contact,
-    required this.maybeOwner,
     required this.onSignOut,
   });
 
   final String name;
   final String contact;
-  final bool maybeOwner;
   final Future<void> Function() onSignOut;
 
   @override
@@ -224,15 +218,6 @@ class _MoreTab extends StatelessWidget {
               ],
             ),
           ),
-          if (maybeOwner) ...[
-            const SizedBox(height: AppGaps.md),
-            OutlinedButton.icon(
-              onPressed: () =>
-                  Navigator.of(context).pushNamed(AppRoutes.createShop),
-              icon: const Icon(Icons.storefront_outlined),
-              label: const Text('Tôi là chủ quán — tạo quán của tôi'),
-            ),
-          ],
         ],
       );
 }

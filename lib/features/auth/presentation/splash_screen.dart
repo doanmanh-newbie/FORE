@@ -57,7 +57,18 @@ class _SplashScreenState extends State<SplashScreen>
       if (!mounted) return;
       _reduceMotion = MediaQuery.disableAnimationsOf(context);
       _timeline.start(reduceMotion: _reduceMotion);
-      _session.restore(skipMinWait: _reduceMotion);
+      // Splash mở lại khi phiên đã có kết quả (vd bấm Back của trình duyệt về "/"):
+      // đi tiếp ngay, không kiểm tra lại từ đầu.
+      final current = _session.state;
+      if (current is! SessionChecking && AppRoutes.routeFor(current) != null) {
+        _onSessionChanged();
+        return;
+      }
+      // Tự kiểm tra lại khi restore xong: nếu thông báo đổi trạng thái bị lỡ
+      // (một lần tải phiên khác chen vào), Splash vẫn không kẹt mãi.
+      _session
+          .restore(skipMinWait: _reduceMotion)
+          .whenComplete(_onSessionChanged);
     });
   }
 

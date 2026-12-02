@@ -580,6 +580,24 @@ begin
   return new;
 end $$;
 
+-- Nhân viên tự vào quán bằng mã quán (join_shop_by_code ghi audit_log 'join_by_code').
+create or replace function _notify_staff_joined() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if new.action = 'join_by_code' then
+    select l.full_name into v_name from _staff_label(new.entity_id) l;
+    perform _queue_owner_notification(new.shop_id, 'staff_joined', 'Nhân viên mới vào quán',
+      coalesce(v_name, 'Một nhân viên') || ' vừa nhập mã quán và tham gia quán. Mở Fore để xem hoặc gỡ nếu không quen.',
+      jsonb_build_object('staff_id', new.entity_id));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists notify_staff_joined on audit_log;
+create trigger notify_staff_joined after insert on audit_log
+  for each row when (new.action = 'join_by_code') execute function _notify_staff_joined();
+
 drop trigger if exists notify_shift_closed on shifts;
 create trigger notify_shift_closed after update of status on shifts
   for each row execute function _notify_shift_closed();
@@ -607,7 +625,7 @@ create policy owner_notifications_owner_read on owner_notifications for select t
   using (shop_id = (select app_shop_id()) and (select app_is_owner()));
 
 revoke all on function _queue_owner_notification(uuid, text, text, text, jsonb), _staff_label(uuid),
-  _notify_shift_closed(), _notify_paid_bill_cancelled(), _notify_inventory_request()
+  _notify_shift_closed(), _notify_paid_bill_cancelled(), _notify_inventory_request(), _notify_staff_joined()
   from public, anon, authenticated;
 revoke all on function register_fcm_token(text, text), unregister_fcm_token(text) from public, anon;
 grant execute on function register_fcm_token(text, text), unregister_fcm_token(text) to authenticated;

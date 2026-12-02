@@ -59,10 +59,9 @@ Map<String, dynamic> settingsObject(dynamic raw) {
 
 // ---------- Vai trò và quyền ----------
 
-/// Vai trò chi tiết của nhân viên (chủ quán luôn có mọi quyền và không nằm trong danh sách này).
+/// Chỉ còn 2 vai trò: Chủ quán (cờ `isOwner`) và Nhân viên. Bỏ Quản lý / Thu ngân / phân quyền
+/// chi tiết vì quá rườm rà với quán nhỏ; giá trị cũ trong database đều hiểu là Nhân viên.
 enum JobRole {
-  manager('manager', 'Quản lý'),
-  cashier('cashier', 'Thu ngân'),
   staff('staff', 'Nhân viên');
 
   const JobRole(this.code, this.label);
@@ -70,43 +69,8 @@ enum JobRole {
   final String code;
   final String label;
 
-  static JobRole parse(String? v) => JobRole.values.firstWhere(
-        (r) => r.code == v,
-        orElse: () => JobRole.staff,
-      );
+  static JobRole parse(String? v) => JobRole.staff;
 }
-
-/// Một quyền có công tắc. Chỉ liệt kê quyền ĐÃ được database áp dụng.
-class PermissionDef {
-  const PermissionDef(this.key, this.label, this.hint, {this.sensitive = false});
-
-  final String key;
-  final String label;
-  final String hint;
-  final bool sensitive;
-}
-
-const permissionCatalog = <PermissionDef>[
-  PermissionDef('inventory.record', 'Ghi nhận kho',
-      'Nhập hàng nhanh, ghi hao hụt, đếm và gửi kiểm kê'),
-  PermissionDef('floor.manage', 'Quản lý khu vực và bàn',
-      'Thêm, sửa, tạm ẩn khu vực và bàn'),
-  PermissionDef('inventory.costs', 'Xem giá vốn trong Kho',
-      'Tồn có giá trị, giá nhập, giá bình quân, nhà cung cấp',
-      sensitive: true),
-  PermissionDef('inventory.approve', 'Duyệt điều chỉnh kho',
-      'Xem chênh lệch kiểm kê và duyệt thay đổi tồn',
-      sensitive: true),
-  PermissionDef('data.export', 'Xem nhật ký và xuất dữ liệu',
-      'Nhật ký quản trị và tệp CSV',
-      sensitive: true),
-  PermissionDef('members.manage', 'Quản lý thành viên',
-      'Xem danh sách, đổi vai trò và thu hồi (mời người mới vẫn do chủ quán)',
-      sensitive: true),
-  PermissionDef('shop.manage', 'Sửa hồ sơ quán',
-      'Tên, liên hệ, giờ mở cửa, thông tin hóa đơn',
-      sensitive: true),
-];
 
 class MyPermissions {
   const MyPermissions(
@@ -130,29 +94,6 @@ class MyPermissions {
   final Set<String> granted;
 
   bool can(String key) => isOwner || granted.contains(key);
-}
-
-class RoleConfig {
-  const RoleConfig(
-      {required this.role, required this.members, required this.permissions});
-
-  factory RoleConfig.fromJson(Map<String, dynamic> j) {
-    final p = j['permissions'];
-    return RoleConfig(
-      role: JobRole.parse(_strOrNull(j, 'job_role')),
-      members: [for (final e in (j['members'] as List? ?? const [])) '$e'],
-      permissions: {
-        if (p is Map<String, dynamic>)
-          for (final e in p.entries) e.key: e.value == true
-      },
-    );
-  }
-
-  final JobRole role;
-  final List<String> members;
-  final Map<String, bool> permissions;
-
-  bool allowed(String key) => permissions[key] ?? false;
 }
 
 // ---------- Nhân sự ----------

@@ -759,6 +759,11 @@ begin
   -- nên không thể có bill mới chen vào giữa lúc kiểm tra và lúc đóng ca.
   perform 1 from shifts where id = v_shift and status = 'open' for update;
   if not found then raise exception 'NO_OPEN_SHIFT'; end if;   -- máy khác vừa đóng ca
+  -- Bill trống (mở bàn/đơn rồi bỏ, không còn món nào) không có tiền: tự hủy thay vì bắt nhân viên đi tìm.
+  update bills b set status = 'cancelled', cancelled_by = v_me, cancelled_at = now(),
+                     cancel_reason = 'Tự hủy khi đóng ca: bill không có món'
+   where b.shift_id = v_shift and b.status = 'open'
+     and not exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null);
   if exists (select 1 from bills where shift_id = v_shift and status = 'open') then
     raise exception 'OPEN_BILLS_REMAIN';   -- phải thanh toán hoặc hủy hết bill đang mở
   end if;

@@ -81,7 +81,9 @@ begin
   perform _require_staff();
   v_shift := _open_shift_id();
   return query select
-    (select count(*)::integer from bills b where b.shift_id = v_shift and b.status = 'open'),
+    -- Bill trống (chưa có món nào còn hiệu lực) không tính: close_shift tự hủy chúng.
+    (select count(*)::integer from bills b where b.shift_id = v_shift and b.status = 'open'
+        and exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null)),
     (select count(*)::integer from ingredients i
       where i.active and i.shop_id = app_shop_id() and not i.weekly_check
         and not exists (select 1 from stock_counts c
@@ -127,7 +129,9 @@ begin
                               group by mi.name) x), '')
       from bills b
      where b.shop_id = app_shop_id() and b.shift_id = v_shift and b.bill_type = 'take_away'
-       and b.prep_done_at is null and b.status <> 'cancelled'
+       and b.status <> 'cancelled'
+       -- Đơn chưa thu tiền vẫn phải hiện dù đã bấm "Xong" (nếu ẩn đi thì không ai thấy mà vẫn chặn đóng ca).
+       and (b.prep_done_at is null or b.status = 'open')
      order by b.opened_at, b.bill_no;
 end $$;
 
@@ -321,6 +325,14 @@ begin
                         and i.status in ('pending','accepted','declined')) then
         continue;
       end if;
+    elsif v_key like 'join:%' then
+      -- Nhân viên tự vào quán bằng mã (khóa = id dòng audit_log join_by_code)
+      if v_key !~ '^join:[0-9]{1,18}$' then continue; end if;
+      if not exists (select 1 from audit_log a
+                      where a.id = substring(v_key from 6)::bigint and a.shop_id = v_shop
+                        and a.action = 'join_by_code') then
+        continue;
+      end if;
     elsif v_key like 'shift:%' then
       begin v_id := substring(v_key from 7)::uuid;
       exception when invalid_text_representation then continue; end;
@@ -512,6 +524,23 @@ begin
        where shop_id = v_shop and status in ('pending','accepted','declined')
        order by coalesce(responded_at, created_at) desc limit 20
     ) i;
+
+  -- Nhân viên tự vào quán bằng mã quán: chủ cần biết ngay để kiểm tra người lạ / phân quyền.
+  v_notifications := v_notifications || coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', 'join:' || a.id::text,
+             'kind', 'invite',
+             'title', coalesce(st.full_name, 'Nhân viên') || ' vừa vào quán bằng mã',
+             'body', coalesce(st.full_name, 'Một nhân viên')
+                     || ' đã nhập mã quán và tham gia với vai trò nhân viên. Nếu không quen, hãy gỡ khỏi quán.',
+             'occurred_at', a.at,
+             'read', exists (select 1 from owner_notification_reads nr
+                              where nr.shop_id = v_shop and nr.notification_key = 'join:' || a.id::text)
+           ) order by a.at desc)
+      from (select * from audit_log
+             where shop_id = v_shop and action = 'join_by_code'
+             order by at desc limit 20) a
+      left join staff st on st.id = a.entity_id), '[]'::jsonb);
 
   for v_event in select value from jsonb_array_elements(v_reports) loop
     if coalesce(v_event -> 'report' -> 'summary' ->> 'overall', '') not in ('warn', 'alert')

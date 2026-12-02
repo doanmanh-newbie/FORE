@@ -151,7 +151,10 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
             const [])
         .whereType<Map>()
         .map((row) => OwnerNotification.fromMap(Map<String, dynamic>.from(row)))
-        .toList(growable: false);
+        .toList()
+      // Gộp từ nhiều nguồn (lời mời, vào quán bằng mã, ca lệch): mới nhất lên đầu.
+      ..sort((a, b) => (b.occurredAt ?? DateTime(0))
+          .compareTo(a.occurredAt ?? DateTime(0)));
 
     return OwnerDashboardData(
       shifts: shifts,

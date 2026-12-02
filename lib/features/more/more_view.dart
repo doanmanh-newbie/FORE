@@ -97,7 +97,7 @@ class MoreView extends StatelessWidget {
           ActionTile(
             icon: Icon(Icons.mail_outline_rounded, color: AppColors.ink),
             title: 'Hộp thư',
-            subtitle: 'Lời mời vào quán',
+            subtitle: 'Mã quán, lời mời',
             onTap: onInbox,
           ),
           if (isOwner) ...[

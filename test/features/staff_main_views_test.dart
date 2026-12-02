@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fore/features/sales/application/takeaway_controller.dart';
+import 'package:fore/features/sales/domain/sales_models.dart';
 import 'package:fore/features/sales/application/table_map_controller.dart';
 import 'package:fore/features/sales/presentation/tables_view.dart';
 import 'package:fore/features/sales/presentation/takeaway_view.dart';
@@ -71,7 +72,7 @@ void main() {
     testWidgets('nút Xong lưu thao tác và bỏ đơn khỏi hàng chờ',
         (tester) async {
       final repository = FakeSalesRepository()
-        ..takeaways = [order('first', 101)];
+        ..takeaways = [order('first', 101, status: BillStatus.paid)];
       final controller = TakeawayController(repository);
       addTearDown(controller.dispose);
       await controller.load();
@@ -91,6 +92,33 @@ void main() {
 
       expect(repository.calls, contains('markPrepDone:first'));
       expect(find.text('Không có đơn nào đang chờ'), findsOneWidget);
+    });
+
+    testWidgets('đơn chưa thu tiền: nút Thu tiền mở bill, không đánh dấu xong',
+        (tester) async {
+      final repository = FakeSalesRepository()
+        ..takeaways = [order('first', 101)];
+      final controller = TakeawayController(repository);
+      addTearDown(controller.dispose);
+      await controller.load();
+      String? opened;
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: TakeawayView(
+            takeaway: controller,
+            servingLabel: 'phần',
+            onOpenBill: (id) async => opened = id,
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Xong'), findsNothing);
+      await tester.tap(find.text('Thu tiền'));
+      await tester.pumpAndSettle();
+
+      expect(opened, 'first');
+      expect(repository.calls, isNot(contains('markPrepDone:first')));
     });
   });
 

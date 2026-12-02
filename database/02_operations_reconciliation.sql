@@ -578,6 +578,11 @@ begin
   if v_uid is null then raise exception 'NOT_LOGGED_IN'; end if;
   if coalesce(btrim(p_shop_name), '') = '' then raise exception 'SHOP_NAME_REQUIRED'; end if;
   if coalesce(btrim(p_owner_name), '') = '' then raise exception 'NAME_REQUIRED'; end if;
+  -- Tài khoản nhân viên không được tạo quán (chỉ vào quán bằng mã / lời mời).
+  if exists (select 1 from auth.users u
+              where u.id = v_uid and u.raw_app_meta_data->>'fore_account_kind' = 'staff') then
+    raise exception 'STAFF_CANNOT_CREATE_SHOP';
+  end if;
   insert into shops (name, created_by) values (btrim(p_shop_name), v_uid) returning id into v_shop;
   insert into staff (shop_id, auth_user_id, full_name, role) values (v_shop, v_uid, btrim(p_owner_name), 'owner');
   insert into user_settings (auth_user_id, active_shop_id) values (v_uid, v_shop)
