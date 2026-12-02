@@ -1,0 +1,128 @@
+// Test vòng lặp AI ↔ công cụ với LlmProvider giả theo kịch bản:
+//   node --test supabase/functions/owner-assistant/orchestrator_test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { answerQuestion, TOO_MANY_TOOLS_TEXT, UNSURE_TEXT } from "./orchestrator.ts";
+import { REFUSAL_TEXT, SYSTEM_PROMPT, WHY_DISCLAIMER } from "./prompt.ts";
+import type { LlmMessage, LlmProvider, LlmStep } from "./llm/types.ts";
+import type { ToolSpec } from "./tools.ts";
+
+const NOW = new Date("2026-12-02T05:00:00Z");
+const ASK: LlmMessage[] = [{ role: "user", text: "hôm nay hao hụt bao nhiêu?" }];
+
+function scripted(steps: LlmStep[]) {
+  const seen: LlmMessage[][] = [];
+  const llm: LlmProvider = {
+    next(_system: string, messages: LlmMessage[], _tools: ToolSpec[]) {
+      seen.push(messages.map((m) => ({ ...m })));
+      const s = steps.shift();
+      if (!s) throw new Error("hết kịch bản");
+      return Promise.resolve(s);
+    },
+  };
+  return { llm, seen };
+}
+
+const wasteRpc = (fn: string) =>
+  Promise.resolve(fn === "inv_waste_overview" ? { total_cost: 412000, count: 3 } : {});
+const call = (id: string, name: string, args: Record<string, unknown> = {}): LlmStep => ({
+  kind: "tool_calls",
+  calls: [{ id, name, args }],
+});
+const final = (answer: string, extra: Record<string, unknown> = {}): LlmStep => ({
+  kind: "final",
+  json: { answer, sources: ["kho_hao_hut"], facts: [], ...extra },
+});
+
+test("hao_hut rồi final có số trong dữ liệu → verified, nguồn có nhãn", async () => {
+  const { llm } = scripted([call("c1", "hao_hut"), final("Hôm nay 3 lần, tổng 412.000đ.")]);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(r.verified, true);
+  assert.equal(r.answer, "Hôm nay 3 lần, tổng 412.000đ.");
+  assert.deepEqual(r.sources, [{ code: "kho_hao_hut", label: "Kho → Hao hụt" }]);
+});
+
+test("final có số lạ → câu chưa chắc, giữ nguồn", async () => {
+  const { llm } = scripted([call("c1", "hao_hut"), final("Tổng 500.000đ.")]);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(r.verified, false);
+  assert.equal(r.answer, UNSURE_TEXT);
+  assert.equal(UNSURE_TEXT, "Mình chưa chắc con số này, bạn mở màn nguồn để xem.");
+  assert.deepEqual(r.sources, [{ code: "kho_hao_hut", label: "Kho → Hao hụt" }]);
+});
+
+test("đòi gọi công cụ lần thứ 7 → dừng", async () => {
+  const steps = Array.from({ length: 7 }, (_, i) => call(`c${i}`, "hao_hut"));
+  const { llm } = scripted(steps);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(r.answer, TOO_MANY_TOOLS_TEXT);
+  assert.equal(TOO_MANY_TOOLS_TEXT, "Câu hỏi này cần tra quá nhiều dữ liệu, bạn hỏi cụ thể hơn nhé.");
+});
+
+test("nguồn lạ bị lọc; luôn gộp nguồn của công cụ đã gọi, không trùng", async () => {
+  const { llm } = scripted([
+    { kind: "tool_calls", calls: [{ id: "a", name: "hao_hut", args: {} }, { id: "b", name: "doi_ngu", args: {} }] },
+    final("Có 3 lần hao hụt.", { sources: ["kho_hao_hut", "man_la", "kho_hao_hut"] }),
+  ]);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.deepEqual(r.sources.map((s) => s.code), ["kho_hao_hut", "nhan_vien"]);
+});
+
+test("facts trỏ id lạ hoặc giá trị không qua kiểm số bị bỏ", async () => {
+  const { llm } = scripted([
+    call("c1", "hao_hut"),
+    final("Tổng 412.000đ.", {
+      facts: [
+        { label: "hao hụt hôm nay", value: "412.000đ", tool_call_id: "c1" },
+        { label: "bịa", value: "412.000đ", tool_call_id: "khong_co" },
+        { label: "sai số", value: "999.000đ", tool_call_id: "c1" },
+      ],
+    }),
+  ]);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.deepEqual(r.facts, [{ label: "hao hụt hôm nay", value: "412.000đ" }]);
+});
+
+test("runTool ném lỗi → model nhận tool_result {error}, vòng lặp không sập", async () => {
+  const { llm, seen } = scripted([call("c1", "khong_ton_tai"), final("Chưa có dữ liệu.")]);
+  const r = await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(r.answer, "Chưa có dữ liệu.");
+  const last = seen[1][seen[1].length - 1];
+  assert.equal(last.role, "tool_result");
+  assert.deepEqual((last as { result: unknown }).result, { error: "UNKNOWN_TOOL" });
+});
+
+test("14 tin đầu vào → llm chỉ nhận 10 tin cuối", async () => {
+  const many: LlmMessage[] = Array.from({ length: 14 }, (_, i) => ({
+    role: i % 2 === 0 ? "user" : "assistant",
+    text: `tin ${i}`,
+  }) as LlmMessage);
+  const { llm, seen } = scripted([final("Xin chào.")]);
+  await answerQuestion({ messages: many, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(seen[0].length, 10);
+  assert.equal((seen[0][0] as { text: string }).text, "tin 4");
+});
+
+test("SYSTEM_PROMPT có câu từ chối, câu tại sao, giữ nguyên số và đơn vị, không quy lỗi", () => {
+  for (const s of [REFUSAL_TEXT, WHY_DISCLAIMER, "giữ nguyên số và đơn vị", "không quy lỗi"]) {
+    assert.ok(SYSTEM_PROMPT.includes(s), `thiếu: ${s}`);
+  }
+});
+
+test("câu tại sao: nêu hai số có trong dữ liệu → verified; thêm hiệu tự tính → không", async () => {
+  const trendRpc = (fn: string) =>
+    Promise.resolve(fn === "owner_sales_trend"
+      ? [{ business_start: "2026-11-30T23:00:00Z", sales: 1800000 }, { business_start: "2026-12-01T23:00:00Z", sales: 1250000 }]
+      : {});
+  const why: LlmMessage[] = [{ role: "user", text: "Tại sao hôm nay bán ít?" }];
+  const good = `Hôm nay 1.250.000đ, hôm qua 1.800.000đ.\n- Doanh thu thấp hơn hôm qua.\n${WHY_DISCLAIMER}`;
+  let s = scripted([call("t", "doanh_thu_theo_ngay", { so_ngay: 2 }), final(good, { sources: ["tong_quan"] })]);
+  let r = await answerQuestion({ messages: why, rpc: trendRpc, llm: s.llm, now: NOW });
+  assert.equal(r.verified, true);
+  assert.equal(r.answer, good);
+
+  const bad = `Hôm nay 1.250.000đ, hôm qua 1.800.000đ, giảm 550.000đ.\n${WHY_DISCLAIMER}`;
+  s = scripted([call("t", "doanh_thu_theo_ngay", { so_ngay: 2 }), final(bad, { sources: ["tong_quan"] })]);
+  r = await answerQuestion({ messages: why, rpc: trendRpc, llm: s.llm, now: NOW });
+  assert.equal(r.verified, false);
+});
