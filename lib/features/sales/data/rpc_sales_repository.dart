@@ -74,9 +74,13 @@ class RpcSalesRepository implements SalesRepository {
       await _rpc.call('discard_empty_bill', {'p_bill': billId}) == true;
 
   @override
-  Future<int> pay(String billId, PaymentMethod method) => _parse(() async {
-        final total = await _rpc
-            .call('pay_bill', {'p_bill': billId, 'p_method': method.wire});
+  Future<int> pay(String billId, PaymentMethod method, {int? expected}) =>
+      _parse(() async {
+        final total = await _rpc.call('pay_bill', {
+          'p_bill': billId,
+          'p_method': method.wire,
+          if (expected != null) 'p_expected': expected,
+        });
         if (total is! int) {
           throw FormatException('pay_bill cần trả số tiền, nhận: $total');
         }

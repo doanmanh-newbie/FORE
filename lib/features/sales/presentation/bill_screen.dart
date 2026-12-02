@@ -100,7 +100,9 @@ class _BillScreenState extends State<BillScreen> {
       builder: (_) => _PayForm(amount: bill.payable),
     );
     if (method == null || !mounted) return;
-    final total = await guarded(context, () => _c.pay(method));
+    // Gửi kèm số tiền vừa hiện trong bảng thanh toán: bill đổi ở máy khác thì database từ chối.
+    final total = await guarded(
+        context, () => _c.pay(method, expected: bill.payable));
     if (total != null && mounted) {
       showNotice(context, 'Đã thu ${formatVnd(total)} · ${method.label}');
       Navigator.of(context).pop();

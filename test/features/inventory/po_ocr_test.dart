@@ -124,4 +124,26 @@ void main() {
     expect(find.textContaining('Đã điền 1 nguyên liệu từ ảnh hóa đơn'),
         findsOneWidget);
   });
+
+  test('OCR: hóa đơn có 2 dòng cùng nguyên liệu thì cộng dồn; tên nhà cung cấp rỗng không tự chọn',
+      () {
+    final c = PoFormController(_PoKhoRepo(), isOwner: true);
+    c.applyOcrResult(
+      picker: [
+        PickerItem.fromJson(const {'id': 'i1', 'name': 'Sữa tươi', 'unit': 'ml'}),
+      ],
+      suppliers: const [SupplierOption(id: 'sup1', name: 'Công ty Sữa')],
+      ocr: const InvoiceOcrResult(
+        supplierName: ' ',
+        lines: [
+          InvoiceOcrLine(rawName: 'Sữa tươi', ingredientId: 'i1', qty: 1000, unitPrice: 30),
+          InvoiceOcrLine(rawName: 'Sữa tươi', ingredientId: 'i1', qty: 1000, unitPrice: 20),
+        ],
+      ),
+    );
+    expect(c.lines, hasLength(1));
+    expect(c.lines.single.qty, 2000);
+    expect(c.lines.single.lineTotal, 50000, reason: '1000×30 + 1000×20');
+    expect(c.supplierId, isNull);
+  });
 }

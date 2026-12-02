@@ -74,6 +74,7 @@ class PoFormController extends ActionNotifier {
     var matched = 0;
     final unmatched = <String>[];
     final next = [...lines];
+    final fromThisInvoice = <String>{};
 
     for (final row in ocr.lines) {
       if (row.qty <= 0) continue;
@@ -94,10 +95,24 @@ class PoFormController extends ActionNotifier {
       final existingIndex = next.indexWhere((l) => l.ingredientId == item!.id);
       if (existingIndex >= 0) {
         final cur = next[existingIndex];
-        next[existingIndex] = cur.copyWith(
-          qty: row.qty,
-          unitPrice: price ?? cur.unitPrice,
-        );
+        if (fromThisInvoice.contains(item.id)) {
+          // Hóa đơn có 2 dòng cùng nguyên liệu (2 lô, 2 mức giá): cộng dồn số lượng,
+          // giá lấy bình quân theo số lượng để tổng tiền vẫn đúng.
+          final qty = cur.qty + row.qty;
+          final cp = cur.unitPrice;
+          next[existingIndex] = cur.copyWith(
+            qty: qty,
+            unitPrice: price != null && cp != null
+                ? (cp * cur.qty + price * row.qty) / qty
+                : (price ?? cp),
+          );
+        } else {
+          // Dòng nhập tay từ trước: số trên hóa đơn thay số cũ.
+          next[existingIndex] = cur.copyWith(
+            qty: row.qty,
+            unitPrice: price ?? cur.unitPrice,
+          );
+        }
       } else {
         next.add(PoLine(
           ingredientId: item.id,
@@ -107,16 +122,18 @@ class PoFormController extends ActionNotifier {
           unitPrice: price,
         ));
       }
+      fromThisInvoice.add(item.id);
     }
     lines = next;
 
-    if (supplierId == null && ocr.supplierName != null) {
-      final needle = ocr.supplierName!.trim().toLowerCase();
-      final sup = suppliers
-          .where((s) =>
-              s.name.toLowerCase().contains(needle) ||
-              needle.contains(s.name.toLowerCase()))
-          .firstOrNull;
+    final needle = ocr.supplierName?.trim().toLowerCase() ?? '';
+    // Tên rỗng / quá ngắn thì `contains` khớp mọi nhà cung cấp: không tự chọn.
+    if (supplierId == null && needle.length >= 3) {
+      final sup = suppliers.where((s) {
+        final name = s.name.trim().toLowerCase();
+        return name.length >= 3 &&
+            (name.contains(needle) || needle.contains(name));
+      }).firstOrNull;
       if (sup != null) supplierId = sup.id;
     }
     if (isOwner && ocr.shippingFee > 0 && shippingFee == 0) {

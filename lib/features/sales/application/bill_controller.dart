@@ -198,9 +198,11 @@ class BillController extends ActionNotifier {
     return done ?? false;
   }
 
-  /// Thu tiền. Trả số tiền đã thu; `null` nếu đang bận.
-  Future<int?> pay(PaymentMethod method) => runAction<int>(() async {
-        final total = await _repo.pay(billId, method);
+  /// Thu tiền. `expected` = số tiền đang hiện cho thu ngân (bill có thể vừa đổi ở máy khác).
+  /// Trả số tiền đã thu; `null` nếu đang bận.
+  Future<int?> pay(PaymentMethod method, {int? expected}) =>
+      runAction<int>(() async {
+        final total = await _repo.pay(billId, method, expected: expected);
         _telemetry.trackEvent(TelemetryEvents.billPaid,
             props: {'bill_id': billId, 'method': method.wire, 'total': total});
         await _refreshBill();

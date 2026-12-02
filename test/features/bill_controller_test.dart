@@ -245,6 +245,16 @@ void main() {
       expect(repo.calls, contains('pay:b1:transfer'));
     });
 
+    test('bill vừa đổi ở máy khác: số tiền đang hiện khác tổng thật thì không thu, tải lại bill',
+        () async {
+      final shown = c.bill!.payable; // 45.000 hiện trong bảng thanh toán
+      repo.discount = 0; // máy khác bỏ giảm giá: tổng thật thành 50.000
+      await expectLater(c.pay(PaymentMethod.cash, expected: shown),
+          throwsA(isA<DatabaseFailure>().having((f) => f.code, 'code', 'BILL_CHANGED')));
+      expect(c.bill!.status, equals(BillStatus.open));
+      expect(c.bill!.payable, equals(50000), reason: 'đã tải lại để thu ngân thấy số mới');
+    });
+
     test('bấm đúp chỉ thu một lần', () async {
       repo.gate = Completer<void>();
       final first = c.pay(PaymentMethod.cash);

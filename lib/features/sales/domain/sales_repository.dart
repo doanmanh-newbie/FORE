@@ -27,7 +27,8 @@ abstract interface class SalesRepository {
   Future<bool> discardEmptyBill(String billId);
 
   /// Thu tiền và chốt bill. Trả số tiền đã thu.
-  Future<int> pay(String billId, PaymentMethod method);
+  /// `expected` = số tiền thu ngân đang thấy; database từ chối (`BILL_CHANGED`) nếu tổng đã đổi.
+  Future<int> pay(String billId, PaymentMethod method, {int? expected});
 
   Future<void> markPrepDone(String billId);
 

@@ -243,9 +243,12 @@ class FakeSalesRepository with FakeBase implements SalesRepository {
   }
 
   @override
-  Future<int> pay(String id, PaymentMethod method) async {
+  Future<int> pay(String id, PaymentMethod method, {int? expected}) async {
     await enter('pay', '$id:${method.wire}');
     final total = (subtotal - discount).clamp(0, 1 << 40);
+    if (expected != null && expected != total) {
+      throw const DatabaseFailure('BILL_CHANGED');
+    }
     status = BillStatus.paid;
     paymentMethod = method.wire;
     return total;

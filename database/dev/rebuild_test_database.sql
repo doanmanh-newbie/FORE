@@ -858,7 +858,10 @@ begin
 end $$;
 
 -- Thanh toán. Cập nhật có điều kiện: nếu máy khác đã thanh toán thì báo BILL_NOT_OPEN.
-create or replace function pay_bill(p_bill uuid, p_method text default 'cash') returns integer
+-- p_expected: số tiền app đang hiển thị cho thu ngân. Khác tổng thật (máy khác vừa thêm/bỏ món,
+-- đổi giảm giá) thì từ chối, để không thu một số mà sổ ghi số khác. NULL = không kiểm (tương thích cũ).
+drop function if exists pay_bill(uuid, text);
+create or replace function pay_bill(p_bill uuid, p_method text default 'cash', p_expected integer default null) returns integer
 language plpgsql security definer set search_path = public as $$
 declare v_me uuid := _require_staff(); v_bill bills%rowtype; v_sub integer; v_total integer; v_n integer;
 begin
@@ -874,6 +877,7 @@ begin
   -- Hủy món sau khi giảm giá có thể làm giảm giá vượt tạm tính
   if v_bill.discount > v_sub then raise exception 'DISCOUNT_INVALID'; end if;
   v_total := v_sub - v_bill.discount;
+  if p_expected is not null and p_expected <> v_total then raise exception 'BILL_CHANGED'; end if;
 
   update bills set status = 'paid', paid_at = now(), paid_by = v_me, payment_method = p_method, total_amount = v_total
    where id = p_bill and status = 'open';
@@ -1011,7 +1015,7 @@ grant execute on function
   set_staff_pin(uuid, text),
   open_shift(integer), close_shift(integer),
   open_bill(uuid, text, integer), add_bill_line(uuid, uuid, integer), void_bill_line(uuid, text),
-  set_bill_discount(uuid, integer, text), pay_bill(uuid, text),
+  set_bill_discount(uuid, integer, text), pay_bill(uuid, text, integer),
   cancel_open_bill(uuid, text), discard_empty_bill(uuid), cancel_paid_bill(uuid, text, text), mark_prep_done(uuid),
   add_purchase(uuid, integer, boolean, text), submit_stock_count(uuid, text, integer),
   add_waste(uuid, integer, text, text)

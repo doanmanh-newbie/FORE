@@ -45,6 +45,7 @@ extension FailureMessage on AppFailure {
       const {
         'TABLE_HAS_OPEN_BILL',
         'BILL_NOT_OPEN',
+        'BILL_CHANGED',
         'NO_OPEN_SHIFT',
         'SHIFT_ALREADY_OPEN',
         'LINE_ALREADY_VOIDED',
@@ -129,6 +130,8 @@ const databaseMessages = <String, String>{
   'TABLE_REQUIRED': 'Hãy chọn bàn cho đơn ăn tại quán.',
   'TABLE_HAS_OPEN_BILL': 'Bàn này vừa có bill mở từ máy khác. Đang tải lại.',
   'BILL_NOT_OPEN': 'Bill này đã được thanh toán hoặc hủy. Đang tải lại.',
+  'BILL_CHANGED':
+      'Bill vừa thay đổi ở máy khác nên số tiền đã khác. Đã tải lại, hãy kiểm tra rồi thu lại.',
   'BILL_EMPTY': 'Bill chưa có món nào.',
   'ITEM_UNAVAILABLE': 'Món này đã ngừng bán.',
   'REASON_REQUIRED': 'Hãy nhập lý do.',
