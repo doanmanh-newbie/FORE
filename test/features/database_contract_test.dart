@@ -32,6 +32,7 @@ const expectedCalls = <String, List<String>>{
   'inv_waste_add': ['p_ingredient', 'p_note', 'p_qty', 'p_type'],
   'bill_detail': ['p_bill'],
   'cancel_open_bill': ['p_bill', 'p_reason'],
+  'discard_empty_bill': ['p_bill'],
   'close_shift': ['p_closing_cash'],
   'count_sheet': ['p_kind'],
   'current_shift': [],
@@ -74,6 +75,7 @@ void main() {
       'void_bill_line': null,
       'set_bill_discount': null,
       'cancel_open_bill': null,
+      'discard_empty_bill': false,
       'pay_bill': 65000,
       'mark_prep_done': null,
       'submit_stock_count': 'x',
@@ -276,6 +278,7 @@ void main() {
       await sales.voidLine('l', 'x');
       await sales.setDiscount('b', 1000, 'x');
       await sales.cancelOpenBill('b', 'x');
+      await sales.discardEmptyBill('b');
       await sales.pay('b', PaymentMethod.cash);
       await sales.markPrepDone('b');
       await stock.sheet(CountKind.close);

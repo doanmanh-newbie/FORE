@@ -132,6 +132,9 @@ begin
        and b.status <> 'cancelled'
        -- Đơn chưa thu tiền vẫn phải hiện dù đã bấm "Xong" (nếu ẩn đi thì không ai thấy mà vẫn chặn đóng ca).
        and (b.prep_done_at is null or b.status = 'open')
+       -- Đơn mở rồi bỏ, chưa có món: không hiện (tự hủy khi thoát bill / khi đóng ca).
+       and (b.status <> 'open'
+            or exists (select 1 from bill_lines bl where bl.bill_id = b.id and bl.voided_at is null))
      order by b.opened_at, b.bill_no;
 end $$;
 

@@ -22,6 +22,10 @@ abstract interface class SalesRepository {
 
   Future<void> cancelOpenBill(String billId, String reason);
 
+  /// Hủy bill nếu nó còn mở và chưa có món nào (thoát bill mà không gọi món).
+  /// Trả `true` nếu đã hủy; bill đã có món hoặc đã đóng thì giữ nguyên, trả `false`.
+  Future<bool> discardEmptyBill(String billId);
+
   /// Thu tiền và chốt bill. Trả số tiền đã thu.
   Future<int> pay(String billId, PaymentMethod method);
 

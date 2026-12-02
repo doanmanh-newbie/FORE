@@ -891,6 +891,24 @@ begin
   perform _audit('cancel_open', 'bills', p_bill, jsonb_build_object('reason', p_reason));
 end $$;
 
+-- Bill mở ra nhưng thoát mà chưa gọi món nào: tự hủy để bàn trống lại / đơn trống không nằm lại.
+-- Chỉ hủy khi THẬT SỰ chưa có món (kiểm tra trên server, khóa dòng): máy khác vừa gọi món thì giữ nguyên.
+-- Trả true nếu đã hủy.
+create or replace function discard_empty_bill(p_bill uuid) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v_me uuid := _require_staff(); v_status text;
+begin
+  select status into v_status from bills where id = p_bill and shop_id = app_shop_id() for update;
+  if v_status is distinct from 'open' then return false; end if;
+  if exists (select 1 from bill_lines bl where bl.bill_id = p_bill and bl.voided_at is null) then
+    return false;
+  end if;
+  update bills set status = 'cancelled', cancelled_by = v_me, cancelled_at = now(),
+                   cancel_reason = 'Tự hủy: thoát bill khi chưa gọi món'
+   where id = p_bill;
+  return true;
+end $$;
+
 -- Hủy bill ĐÃ thu tiền: chủ phải đứng đó nhập PIN trên máy nhân viên; chỉ trong ca hiện tại.
 -- Trả về mã trạng thái: 'OK' | 'WRONG_PIN' | 'PIN_LOCKED'. Lỗi khác sẽ raise.
 create or replace function cancel_paid_bill(p_bill uuid, p_owner_pin text, p_reason text) returns text
@@ -982,7 +1000,7 @@ grant execute on function
   open_shift(integer), close_shift(integer),
   open_bill(uuid, text, integer), add_bill_line(uuid, uuid, integer), void_bill_line(uuid, text),
   set_bill_discount(uuid, integer, text), pay_bill(uuid, text),
-  cancel_open_bill(uuid, text), cancel_paid_bill(uuid, text, text), mark_prep_done(uuid),
+  cancel_open_bill(uuid, text), discard_empty_bill(uuid), cancel_paid_bill(uuid, text, text), mark_prep_done(uuid),
   add_purchase(uuid, integer, boolean, text), submit_stock_count(uuid, text, integer),
   add_waste(uuid, integer, text, text)
 to authenticated;

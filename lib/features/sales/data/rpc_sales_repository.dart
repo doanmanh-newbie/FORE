@@ -70,6 +70,10 @@ class RpcSalesRepository implements SalesRepository {
   }
 
   @override
+  Future<bool> discardEmptyBill(String billId) async =>
+      await _rpc.call('discard_empty_bill', {'p_bill': billId}) == true;
+
+  @override
   Future<int> pay(String billId, PaymentMethod method) => _parse(() async {
         final total = await _rpc
             .call('pay_bill', {'p_bill': billId, 'p_method': method.wire});

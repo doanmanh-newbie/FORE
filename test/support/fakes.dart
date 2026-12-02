@@ -237,6 +237,12 @@ class FakeSalesRepository with FakeBase implements SalesRepository {
   }
 
   @override
+  Future<bool> discardEmptyBill(String id) async {
+    await enter('discardEmptyBill', id);
+    return false;
+  }
+
+  @override
   Future<int> pay(String id, PaymentMethod method) async {
     await enter('pay', '$id:${method.wire}');
     final total = (subtotal - discount).clamp(0, 1 << 40);

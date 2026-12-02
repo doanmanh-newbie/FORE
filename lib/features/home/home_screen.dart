@@ -223,6 +223,18 @@ class _HomeScreenState extends State<OpsHomeScreen>
     if (tab == 1) _takeaway.load();
   }
 
+  /// "Xem bill" ở màn Đóng ca: mở đúng tab đang giữ bill chặn đóng ca.
+  /// Bàn có món -> Trang chủ; chỉ còn đơn mang đi chưa thu -> Mang đi.
+  Future<void> _viewOpenBills() async {
+    await Future.wait([_tables.load(), _takeaway.load()]);
+    if (!mounted) return;
+    final tableBlocking =
+        _tables.slots.any((t) => t.billId != null && t.portions > 0);
+    final takeawayBlocking =
+        _takeaway.orders.any((o) => !o.isPaid && o.portions > 0);
+    _select(takeawayBlocking && !tableBlocking ? 1 : 0);
+  }
+
   // ---------------------------------------------------------------- điều hướng sang màn phụ
   Future<void> _push(Widget screen) => Navigator.of(context)
       .push<void>(MaterialPageRoute<void>(builder: (_) => screen));
@@ -233,6 +245,13 @@ class _HomeScreenState extends State<OpsHomeScreen>
         billId: billId,
         servingLabel: _shift.servingLabel,
         liveUpdates: _live == null ? null : _billUpdates.stream));
+    // Mở bàn / tạo đơn rồi thoát mà chưa gọi món: hủy bill trống để bàn trống lại và
+    // không sinh "đơn chưa có món". Server chỉ hủy khi bill thật sự chưa có món.
+    try {
+      await _salesRepo.discardEmptyBill(billId);
+    } catch (e) {
+      debugPrint('Fore: không hủy được bill trống $billId: $e');
+    }
     if (!mounted) return;
     _tables.load();
     _takeaway.load();
@@ -396,7 +415,7 @@ class _HomeScreenState extends State<OpsHomeScreen>
       2 => StaffKhoHome(shift: _shift, onCount: _openCount),
       3 => CloseShiftView(
           shift: _shift,
-          onViewBills: () => _select(0),
+          onViewBills: _viewOpenBills,
           onCountStock: () => _openCount(CountKind.close),
         ),
       _ => more,
