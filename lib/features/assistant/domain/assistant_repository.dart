@@ -1,0 +1,13 @@
+import 'assistant_models.dart';
+
+/// Hỏi trợ lý Hỏi Fore. [history] gồm mọi lượt, lượt cuối là câu hỏi mới của chủ quán.
+/// Lỗi luôn là [AssistantFailure].
+abstract interface class AssistantRepository {
+  Future<AssistantReply> ask(List<AssistantTurn> history);
+}
+
+/// Đổi lịch sử sang body `messages` của Edge Function (tối đa 10 tin cuối được server dùng).
+List<Map<String, String>> assistantMessages(List<AssistantTurn> history) => [
+      for (final turn in history)
+        {'role': turn.fromUser ? 'user' : 'assistant', 'text': turn.text},
+    ];

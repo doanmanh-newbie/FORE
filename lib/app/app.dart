@@ -29,6 +29,8 @@ import '../features/inventory/domain/kho_repository.dart';
 import '../features/settings/data/rpc_settings_repository.dart';
 import '../features/settings/domain/settings_repository.dart';
 import '../features/inventory/domain/inventory_repository.dart';
+import '../features/assistant/data/functions_assistant_repository.dart';
+import '../features/assistant/domain/assistant_repository.dart';
 import '../features/owner/data/owner_dashboard_repository.dart';
 import '../features/owner/menu/menu_image_service.dart';
 import '../features/owner/menu/menu_repository.dart';
@@ -154,6 +156,9 @@ class ForeApp extends StatelessWidget {
         ),
         Provider<OwnerDashboardDataSource>(
           create: (_) => OwnerDashboardRepository(Supabase.instance.client),
+        ),
+        Provider<AssistantRepository>(
+          create: (_) => FunctionsAssistantRepository(Supabase.instance.client),
         ),
         Provider<MenuRepository>(
           create: (context) => RpcMenuRepository(context.read<RpcClient>()),
