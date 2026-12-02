@@ -136,3 +136,33 @@ class OwnerNotification {
   final DateTime? occurredAt;
   final bool read;
 }
+
+/// Lợi nhuận gộp của một khoảng thời gian (RPC `owner_profit_summary`).
+/// `known == false` khi có nguyên liệu đã bán mà chưa có giá vốn: chưa biết không phải ổn.
+class OwnerProfit {
+  const OwnerProfit({
+    required this.revenue,
+    required this.profit,
+    required this.known,
+    required this.missingCostNames,
+  });
+
+  factory OwnerProfit.fromJson(Map<String, dynamic> json) {
+    final profit = json['profit'];
+    final missing = (json['missing_cost'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((row) => '${row['name']}')
+        .toList(growable: false);
+    return OwnerProfit(
+      revenue: (json['revenue'] as num?)?.toInt() ?? 0,
+      profit: profit is num ? profit.toInt() : null,
+      known: json['status'] == 'ok' && profit is num,
+      missingCostNames: missing,
+    );
+  }
+
+  final int revenue;
+  final int? profit;
+  final bool known;
+  final List<String> missingCostNames;
+}

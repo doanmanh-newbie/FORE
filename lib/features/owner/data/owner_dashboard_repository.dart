@@ -72,6 +72,17 @@ abstract interface class OwnerDashboardDataSource {
   Future<void> setShiftReview(String shiftId, bool handled, String? note);
 
   Future<void> markNotificationsRead(List<String> keys);
+
+  /// Lợi nhuận gộp trong `[from, to)` (RPC `owner_profit_summary`).
+  Future<OwnerProfit> loadProfit(DateTime from, DateTime to);
+}
+
+/// Đầu ngày kinh doanh (06:00 giờ máy) chứa [now].
+DateTime ownerBusinessStart(DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  return now.hour < 6
+      ? today.subtract(const Duration(days: 1)).add(const Duration(hours: 6))
+      : today.add(const Duration(hours: 6));
 }
 
 /// Dữ liệu thật dành cho dashboard chủ quán. Không dùng số minh họa từ bản thiết kế.
@@ -82,11 +93,7 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
 
   @override
   Future<OwnerDashboardData> load() async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final businessStart = now.hour < 6
-        ? today.subtract(const Duration(days: 1)).add(const Duration(hours: 6))
-        : today.add(const Duration(hours: 6));
+    final businessStart = ownerBusinessStart(DateTime.now());
     final businessEnd = businessStart.add(const Duration(days: 1));
 
     final dashboardResult = await _client.rpc(
@@ -268,5 +275,17 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
     await _client.rpc('mark_owner_notifications_read', params: {
       'p_keys': keys,
     });
+  }
+
+  @override
+  Future<OwnerProfit> loadProfit(DateTime from, DateTime to) async {
+    final result = await _client.rpc('owner_profit_summary', params: {
+      'p_from': from.toUtc().toIso8601String(),
+      'p_to': to.toUtc().toIso8601String(),
+    });
+    if (result is! Map) {
+      throw const FormatException('owner_profit_summary trả sai định dạng');
+    }
+    return OwnerProfit.fromJson(Map<String, dynamic>.from(result));
   }
 }

@@ -10,6 +10,10 @@ class OwnerDashboardController extends ChangeNotifier {
   final OwnerDashboardDataSource _repository;
 
   OwnerDashboardData? data;
+
+  /// Lợi nhuận gộp hôm nay; `null` khi chưa tải xong hoặc [profitUnavailable].
+  OwnerProfit? profit;
+  bool profitUnavailable = false;
   Object? failure;
   bool loading = true;
   bool refreshing = false;
@@ -32,9 +36,20 @@ class OwnerDashboardController extends ChangeNotifier {
     failure = null;
     final generation = ++_generation;
     notifyListeners();
+    // Lợi nhuận tải song song; lỗi của nó không làm hỏng dashboard.
+    final start = ownerBusinessStart(DateTime.now());
+    final profitRequest = _repository
+        .loadProfit(start, start.add(const Duration(days: 1)))
+        .then<OwnerProfit?>((value) => value)
+        .catchError((Object _) => null);
     try {
       final loaded = await _repository.load();
-      if (!_disposed && generation == _generation) data = loaded;
+      final loadedProfit = await profitRequest;
+      if (!_disposed && generation == _generation) {
+        data = loaded;
+        profit = loadedProfit;
+        profitUnavailable = loadedProfit == null;
+      }
     } catch (error) {
       if (!_disposed && generation == _generation) failure = error;
     } finally {

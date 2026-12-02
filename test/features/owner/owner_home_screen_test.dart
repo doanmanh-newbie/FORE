@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:fore/core/design/skeleton_box.dart';
+import 'package:fore/core/format.dart';
 import 'package:fore/core/widgets/fore_action_icons.dart';
 import 'package:fore/features/auth/domain/auth_models.dart';
 import 'package:fore/features/inventory/domain/inventory_models.dart';
@@ -556,6 +557,69 @@ void main() {
     expect(find.text('Chưa xử lý'), findsOneWidget);
     expect(dashboard.reviewWrites, isEmpty);
   });
+
+  group('lợi nhuận gộp ở Tổng quan', () {
+    Future<void> pumpOverview(
+        WidgetTester tester, _FakeOwnerDashboardDataSource dashboard) async {
+      final inventory = _FakeInventoryRepository();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<OwnerDashboardDataSource>.value(value: dashboard),
+            Provider<InventoryRepository>.value(value: inventory),
+            Provider<CashRepository>.value(value: inventory),
+            Provider<MenuRepository>.value(value: FakeMenuRepository()),
+            Provider<KhoRepository>.value(value: FakeKhoRepository()),
+          ],
+          child:
+              const MaterialApp(home: OwnerHomeScreen(profile: _ownerProfile)),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('đủ giá vốn → hiện số lợi nhuận', (tester) async {
+      await pumpOverview(
+        tester,
+        _FakeOwnerDashboardDataSource(
+          profit: const OwnerProfit(
+              revenue: 50000, profit: 38000, known: true, missingCostNames: []),
+        ),
+      );
+      expect(find.text('Lợi nhuận gộp hôm nay'), findsOneWidget);
+      expect(find.text(formatVnd(38000)), findsOneWidget);
+    });
+
+    testWidgets('thiếu giá vốn → Chưa xác định và tên nguyên liệu',
+        (tester) async {
+      await pumpOverview(
+        tester,
+        _FakeOwnerDashboardDataSource(
+          profit: const OwnerProfit(
+              revenue: 50000,
+              profit: null,
+              known: false,
+              missingCostNames: ['Trà']),
+        ),
+      );
+      expect(find.text('Chưa xác định'), findsOneWidget);
+      expect(find.text('Thiếu giá vốn: Trà'), findsOneWidget);
+    });
+
+    testWidgets('loadProfit lỗi → dòng lợi nhuận hiện —, thẻ khác vẫn hiện',
+        (tester) async {
+      await pumpOverview(tester, _FakeOwnerDashboardDataSource(failProfit: true));
+      expect(find.text('Lợi nhuận gộp hôm nay'), findsOneWidget);
+      expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('owner-profit-value')),
+            matching: find.text('—'),
+            matchRoot: true),
+        findsOneWidget,
+      );
+      expect(find.text('Doanh thu hôm nay'), findsOneWidget);
+    });
+  });
 }
 
 const _ownerProfile = Profile(
@@ -577,7 +641,19 @@ class _FakeOwnerDashboardDataSource implements OwnerDashboardDataSource {
     this.lowStock = const [],
     this.pendingOverride,
     this.openShift,
+    this.profit = const OwnerProfit(
+        revenue: 29000, profit: 20000, known: true, missingCostNames: []),
+    this.failProfit = false,
   });
+
+  final OwnerProfit profit;
+  final bool failProfit;
+
+  @override
+  Future<OwnerProfit> loadProfit(DateTime from, DateTime to) async {
+    if (failProfit) throw StateError('QA profit failure');
+    return profit;
+  }
 
   final Map<String, dynamic>? openShift;
   final List<OwnerShiftReport> reports;

@@ -59,6 +59,8 @@ class _RevenueCard extends StatelessWidget {
             ]),
           ),
         ),
+        const SizedBox(height: 14),
+        _ProfitLine(isToday: isToday, start: start),
         const SizedBox(height: 16),
         Divider(height: 1, color: AppColors.cardBorder),
         const SizedBox(height: 14),
@@ -81,6 +83,54 @@ class _RevenueCard extends StatelessWidget {
             )),
       ]),
     );
+  }
+}
+
+/// Dòng "Lợi nhuận gộp hôm nay": số, "Chưa xác định" (thiếu giá vốn) hoặc "—" (chưa tải được).
+class _ProfitLine extends StatelessWidget {
+  const _ProfitLine({required this.isToday, required this.start});
+  final bool isToday;
+  final DateTime start;
+
+  @override
+  Widget build(BuildContext context) {
+    final dashboard = context.watch<OwnerDashboardController>();
+    final profit = dashboard.profit;
+    final String value;
+    Color color = AppColors.textPrimary;
+    if (dashboard.profitUnavailable || profit == null) {
+      value = '—';
+    } else if (!profit.known) {
+      value = 'Chưa xác định';
+      color = AppColors.statusAttention;
+    } else {
+      value = formatVnd(profit.profit!);
+    }
+    final missing = profit == null || profit.known
+        ? const <String>[]
+        : profit.missingCostNames;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Text(
+            isToday
+                ? 'Lợi nhuận gộp hôm nay'
+                : 'Lợi nhuận gộp ${start.day}/${start.month}',
+            style: AppTextStyles.captionStrong,
+          ),
+        ),
+        Text(
+          value,
+          key: const ValueKey('owner-profit-value'),
+          style: AppTextStyles.captionStrong.copyWith(color: color),
+        ),
+      ]),
+      if (missing.isNotEmpty) ...[
+        const SizedBox(height: 4),
+        Text('Thiếu giá vốn: ${missing.join(', ')}',
+            style: AppTextStyles.caption),
+      ],
+    ]);
   }
 }
 
