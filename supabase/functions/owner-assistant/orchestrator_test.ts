@@ -89,7 +89,7 @@ test("runTool ném lỗi → model nhận tool_result {error}, vòng lặp khôn
   assert.equal(r.answer, "Chưa có dữ liệu.");
   const last = seen[1][seen[1].length - 1];
   assert.equal(last.role, "tool_result");
-  assert.deepEqual((last as { result: unknown }).result, { error: "UNKNOWN_TOOL" });
+  assert.deepEqual((last as { result: unknown }).result, { tool_call_id: "c1", error: "UNKNOWN_TOOL" });
 });
 
 test("14 tin đầu vào → llm chỉ nhận 10 tin cuối", async () => {
@@ -125,4 +125,22 @@ test("câu tại sao: nêu hai số có trong dữ liệu → verified; thêm hi
   s = scripted([call("t", "doanh_thu_theo_ngay", { so_ngay: 2 }), final(bad, { sources: ["tong_quan"] })]);
   r = await answerQuestion({ messages: why, rpc: trendRpc, llm: s.llm, now: NOW });
   assert.equal(r.verified, false);
+});
+
+test("tool_result gửi cho model có tool_call_id để facts trỏ về được", async () => {
+  const { llm, seen } = scripted([call("c1", "hao_hut"), final("Có 3 lần.")]);
+  await answerQuestion({ messages: ASK, rpc: wasteRpc, llm, now: NOW });
+  const last = seen[1][seen[1].length - 1] as { result: { tool_call_id?: string } };
+  assert.equal(last.result.tool_call_id, "c1");
+});
+
+test("lịch sử cắt 10 tin không bắt đầu bằng tin trợ lý", async () => {
+  const many: LlmMessage[] = Array.from({ length: 11 }, (_, i) => ({
+    role: i % 2 === 0 ? "user" : "assistant",
+    text: `tin ${i}`,
+  }) as LlmMessage);
+  const { llm, seen } = scripted([final("Xin chào.")]);
+  await answerQuestion({ messages: many, rpc: wasteRpc, llm, now: NOW });
+  assert.equal(seen[0][0].role, "user");
+  assert.equal((seen[0][0] as { text: string }).text, "tin 2");
 });

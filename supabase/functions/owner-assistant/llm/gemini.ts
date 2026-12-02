@@ -38,7 +38,12 @@ export class GeminiProvider implements LlmProvider {
       systemInstruction: { parts: [{ text: system }] },
       contents,
       tools: [{
-        functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
+        // Gemini từ chối OBJECT có properties rỗng: công cụ không tham số thì bỏ hẳn parameters.
+        functionDeclarations: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          ...(hasProperties(t.parameters) ? { parameters: t.parameters } : {}),
+        })),
       }],
       generationConfig: { temperature: 0 },
     });
@@ -127,6 +132,11 @@ export class GeminiProvider implements LlmProvider {
     if (!Array.isArray(parts)) throw new LlmUnavailableError("AI_BAD_RESPONSE");
     return { parts };
   }
+}
+
+function hasProperties(schema: Record<string, unknown>): boolean {
+  const props = schema.properties;
+  return !!props && typeof props === "object" && Object.keys(props).length > 0;
 }
 
 function textOf(parts: Part[]): string {

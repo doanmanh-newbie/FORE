@@ -79,3 +79,17 @@ test("chi_tiet_doi_soat giữ shift_id, nguồn doi_soat, có ghi_chu cố đị
   const json = JSON.stringify(out.du_lieu);
   assert.ok(json.includes("s1") && !json.includes("i1"));
 });
+
+test("danh_sach_ca: giữ id ca dạng shift_id và đổi giờ UTC sang giờ VN", async () => {
+  const { rpc } = fakeRpc({
+    items: [{
+      shift: { id: "ca-1", opened_at: "2026-12-02T07:05:00+00:00", opened_by_name: "An" },
+      review: {},
+      report: { overall: "alert" },
+    }],
+  });
+  const out = await runTool("danh_sach_ca", {}, rpc, NOW);
+  const shift = (out.du_lieu as { items: { shift: Record<string, unknown> }[] }).items[0].shift;
+  assert.equal(shift.shift_id, "ca-1");
+  assert.equal(shift.opened_at, "2026-12-02 14:05");
+});

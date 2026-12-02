@@ -49,6 +49,8 @@ export async function answerQuestion(input: {
   const today = businessDate(now);
   const system = systemPrompt(today);
   const convo: LlmMessage[] = input.messages.slice(-MAX_HISTORY);
+  // Lịch sử gửi cho model phải bắt đầu bằng câu của người dùng.
+  while (convo.length > 0 && convo[0].role !== "user") convo.shift();
   const question = [...convo].reverse().find((m) => m.role === "user");
   const questionText = question && "text" in question ? question.text : "";
 
@@ -75,9 +77,10 @@ export async function answerQuestion(input: {
           const out = await runTool(c.name, c.args ?? {}, rpc, now);
           results.set(c.id, out.du_lieu);
           if (!used.includes(out.source)) used.push(out.source);
-          result = out;
+          // Kèm tool_call_id để model trỏ facts về đúng lần gọi (Gemini không tự trả id).
+          result = { tool_call_id: c.id, ...out };
         } catch (e) {
-          result = { error: errorCode(e) };
+          result = { tool_call_id: c.id, error: errorCode(e) };
         }
         convo.push({ role: "tool_result", id: c.id, name: c.name, result });
       }

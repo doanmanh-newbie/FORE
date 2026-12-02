@@ -72,3 +72,11 @@ test("createProvider chọn theo AI_PROVIDER", () => {
   assert.ok(!(claude instanceof GeminiProvider));
   assert.throws(() => createProvider({ AI_PROVIDER: "openai" }), { message: "AI_PROVIDER_INVALID" });
 });
+
+test("công cụ không tham số → khai báo không có parameters", async () => {
+  const { fn, requests } = fakeFetch([textReply(JSON.stringify({ answer: "x", sources: [], facts: [] }))]);
+  await new GeminiProvider(ENV, fn).next("s", [{ role: "user", text: "?" }], TOOL_SPECS);
+  const decls = JSON.parse(String(requests[0].init.body)).tools[0].functionDeclarations;
+  const thucDon = decls.find((d: { name: string }) => d.name === "thuc_don");
+  assert.equal("parameters" in thucDon, false);
+});

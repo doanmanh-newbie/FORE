@@ -130,17 +130,33 @@ function range(args: Record<string, unknown>, now: Date, defaultDays = 1) {
 
 const DROP_KEY = /^(id|.*_id|phone|email|avatar_url|image_url|photo_url|pin_hash)$/;
 
-/** Bỏ id nội bộ (trừ shift_id), số điện thoại/email; cắt danh sách dài. */
-export function trim(value: unknown): unknown {
-  if (Array.isArray(value)) return value.slice(0, MAX_LIST).map(trim);
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Mốc thời gian UTC → giờ Việt Nam "YYYY-MM-DD HH:mm" để AI không đọc nhầm ngày/giờ. */
+function toVnTime(value: string): string {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return value;
+  const iso = new Date(ms + VN_OFFSET_MS).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
+/** Bỏ id nội bộ (giữ id ca dưới tên shift_id), số điện thoại/email; đổi giờ sang giờ VN; cắt danh sách dài. */
+export function trim(value: unknown, parentKey = ""): unknown {
+  if (Array.isArray(value)) return value.slice(0, MAX_LIST).map((v) => trim(v, parentKey));
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
+      if (k === "id" && parentKey === "shift") {
+        out.shift_id = v;
+        continue;
+      }
       if (k !== "shift_id" && DROP_KEY.test(k)) continue;
-      out[k] = trim(v);
+      out[k] = trim(v, k);
     }
     return out;
   }
+  if (typeof value === "string" && ISO_TIMESTAMP.test(value)) return toVnTime(value);
   return value;
 }
 
