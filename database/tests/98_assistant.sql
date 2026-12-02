@@ -3,6 +3,9 @@
 truncate shops, user_settings, shop_invites, staff cascade;
 delete from events;
 delete from app_config where key = 'assistant_daily_limit';
+delete from assistant_vip;
+delete from assistant_vip_requests;
+delete from platform_admins;
 delete from auth.users;
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
 values
@@ -99,6 +102,101 @@ begin
   end;
   reset session authorization;
 
+  -- Khóa VIP: chủ quán chưa có email trong assistant_vip thì không hỏi được, nhưng gửi được yêu cầu VIP.
+  perform set_config('request.jwt.claims', '{"email":"AI-Owner@Test.vn "}', true);
+  perform set_config('request.jwt.claim.sub', v_owner, true);
+  set local session authorization authenticated;
+  if (assistant_access()->>'allowed')::boolean is not false then
+    raise exception 'non-VIP owner has access';
+  end if;
+  if (assistant_access()->>'request_status') <> 'none' then
+    raise exception 'initial request_status should be none';
+  end if;
+  if (assistant_request_vip('đã nạp 50k')->>'status') <> 'pending' then
+    raise exception 'assistant_request_vip should return pending';
+  end if;
+  if (assistant_access()->>'request_status') <> 'pending' then
+    raise exception 'request_status after request should be pending';
+  end if;
+  begin
+    perform assistant_vip_list();
+    raise exception 'non-admin can list VIP requests';
+  exception when others then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+  begin
+    perform assistant_vip_decide('ai-owner@test.vn', true);
+    raise exception 'non-admin can approve VIP';
+  exception when others then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+  begin
+    perform assistant_take_quota();
+    raise exception 'non-VIP owner took quota';
+  exception when others then
+    if sqlerrm <> 'VIP_REQUIRED' then raise; end if;
+  end;
+  begin
+    perform 1 from assistant_vip;
+    raise exception 'app can read assistant_vip';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform 1 from assistant_vip_requests;
+    raise exception 'app can read assistant_vip_requests';
+  exception when insufficient_privilege then null;
+  end;
+  reset session authorization;
+
+  -- Platform admin duyệt và gỡ yêu cầu VIP ngay qua RPC.
+  insert into platform_admins (user_id) values (v_owner::uuid);
+  perform set_config('request.jwt.claim.sub', v_owner, true);
+  set local session authorization authenticated;
+  if (assistant_access()->>'is_admin')::boolean is not true or (assistant_access()->>'pending_count')::int <> 1 then
+    raise exception 'admin access metadata wrong: %', assistant_access();
+  end if;
+  if jsonb_array_length(assistant_vip_list()->'requests') <> 1 then
+    raise exception 'assistant_vip_list missing pending request';
+  end if;
+  if (assistant_vip_decide('ai-owner@test.vn', true)->>'approved')::boolean is not true then
+    raise exception 'assistant_vip_decide approve failed';
+  end if;
+  if (assistant_access()->>'allowed')::boolean is not true or (assistant_access()->>'request_status') <> 'approved' then
+    raise exception 'approved owner should have access: %', assistant_access();
+  end if;
+  if (assistant_vip_decide('ai-owner@test.vn', false)->>'approved')::boolean is not false then
+    raise exception 'assistant_vip_decide reject failed';
+  end if;
+  if (assistant_access()->>'allowed')::boolean is not false or (assistant_access()->>'request_status') <> 'rejected' then
+    raise exception 'rejected owner should be locked: %', assistant_access();
+  end if;
+  reset session authorization;
+  delete from platform_admins where user_id = v_owner::uuid;
+
+  begin
+    insert into assistant_vip (email) values (' AI-Owner@Test.vn ');
+    raise exception 'unnormalized VIP email accepted';
+  exception when check_violation then null;
+  end;
+  insert into assistant_vip (email, note) values ('ai-owner@test.vn', 'test'), ('ai-staff@test.vn', 'test');
+
+  perform set_config('request.jwt.claim.sub', v_owner, true);
+  set local session authorization authenticated;
+  if (assistant_access()->>'allowed')::boolean is not true then
+    raise exception 'VIP owner (mixed-case JWT email) has no access';
+  end if;
+  reset session authorization;
+
+  -- Không có email (đăng nhập bằng số điện thoại) → bị khóa.
+  perform set_config('request.jwt.claims', '{}', true);
+  perform set_config('request.jwt.claim.sub', v_owner, true);
+  set local session authorization authenticated;
+  if (assistant_access()->>'allowed')::boolean is not false then
+    raise exception 'owner without email has access';
+  end if;
+  reset session authorization;
+  perform set_config('request.jwt.claims', '{"email":"ai-owner@test.vn"}', true);
+
   insert into app_config (key, value) values ('assistant_daily_limit', '2'::jsonb);
 
   perform set_config('request.jwt.claim.sub', v_owner, true);
@@ -117,8 +215,15 @@ begin
   end if;
   reset session authorization;
 
+  perform set_config('request.jwt.claims', '{"email":"ai-staff@test.vn"}', true);
   perform set_config('request.jwt.claim.sub', v_staff_user, true);
   set local session authorization authenticated;
+  begin
+    perform assistant_access();
+    raise exception 'staff can check assistant access';
+  exception when others then
+    if sqlerrm <> 'OWNER_ONLY' then raise; end if;
+  end;
   begin
     perform owner_profit_summary(v_from, v_to);
     raise exception 'staff can read profit summary';

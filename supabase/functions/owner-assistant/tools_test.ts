@@ -8,7 +8,7 @@ import { GHI_CHU, runTool, TOOL_SPECS } from "./tools.ts";
 const ALLOWED_RPCS = new Set([
   "owner_dashboard", "owner_sales_trend", "owner_profit_summary", "owner_shift_list",
   "reconcile_shift", "reconcile_cash", "inv_waste_overview", "inv_catalog", "inv_week_review",
-  "menu_overview", "team_overview", "audit_feed",
+  "menu_overview", "team_overview", "audit_feed", "my_shops",
 ]);
 const NOW = new Date("2026-12-02T05:00:00Z");
 
@@ -44,16 +44,70 @@ test("loi_nhuan mặc định hôm nay (06:00 VN → +1 ngày)", async () => {
   assert.equal(out.ghi_chu, GHI_CHU);
 });
 
-test("doi_ngu chỉ giữ full_name, role, joined_at, active", async () => {
+test("doi_ngu chỉ giữ full_name, role, joined_at, active và đếm tong_so, dang_lam", async () => {
   const { rpc } = fakeRpc({
-    members: [{ staff_id: "x", full_name: "An", role: "staff", joined_at: "2026-12-02", active: true, phone: "0909", email: "a@b.c" }],
+    members: [
+      { staff_id: "x", full_name: "An", role: "staff", joined_at: "2026-12-02", active: true, phone: "0909", email: "a@b.c" },
+      { staff_id: "y", full_name: "Bình", role: "cashier", joined_at: "2026-12-01", active: true, phone: "0908" },
+      { staff_id: "z", full_name: "Chi", role: "staff", joined_at: "2026-11-20", active: false, email: "c@b.c" },
+    ],
     invites: [],
   });
   const out = await runTool("doi_ngu", {}, rpc, NOW);
   assert.deepEqual(out.du_lieu, {
-    members: [{ full_name: "An", role: "staff", joined_at: "2026-12-02", active: true }],
+    tong_so: 3,
+    dang_lam: 2,
+    members: [
+      { full_name: "An", role: "staff", joined_at: "2026-12-02", active: true },
+      { full_name: "Bình", role: "cashier", joined_at: "2026-12-01", active: true },
+      { full_name: "Chi", role: "staff", joined_at: "2026-11-20", active: false },
+    ],
   });
   assert.equal(out.source, "nhan_vien");
+});
+
+test("thuc_don thêm tong_mon khi có danh sách món", async () => {
+  const { rpc } = fakeRpc({
+    items: [
+      { id: "m1", name: "Trà đào", active: true },
+      { id: "m2", name: "Cà phê sữa", active: false },
+    ],
+  });
+  const out = await runTool("thuc_don", {}, rpc, NOW);
+  assert.equal((out.du_lieu as { tong_mon?: number }).tong_mon, 2);
+  assert.equal(out.source, "thuc_don");
+});
+
+test("ra_soat_hom_nay gọi 5 RPC, một RPC lỗi thì phần khác vẫn trả và phần lỗi có loi", async () => {
+  const calls: { fn: string; args?: Record<string, unknown> }[] = [];
+  const rpc = (fn: string, args?: Record<string, unknown>) => {
+    calls.push({ fn, args });
+    if (fn === "inv_waste_overview") return Promise.reject(new Error("RPC_TIMEOUT"));
+    if (fn === "inv_catalog") {
+      return Promise.resolve([
+        { id: "i1", name: "Sữa tươi", unit: "ml", stock: 100, status: "low", unit_cost: null, active: true },
+      ]);
+    }
+    if (fn === "team_overview") {
+      return Promise.resolve({ members: [{ full_name: "An", role: "staff", active: true, phone: "0909" }] });
+    }
+    return Promise.resolve({ ok: true });
+  };
+  const out = await runTool("ra_soat_hom_nay", {}, rpc, NOW);
+  assert.equal(out.source, "tong_quan");
+  assert.deepEqual(
+    calls.map((c) => c.fn),
+    ["owner_dashboard", "owner_shift_list", "inv_catalog", "inv_waste_overview", "team_overview"],
+  );
+  assert.equal(calls[1].args?.p_filter, "attention");
+  const data = out.du_lieu as Record<string, Record<string, unknown>>;
+  assert.deepEqual(data.tong_quan, { ok: true });
+  assert.deepEqual(data.ca_can_xu_ly, { ok: true });
+  assert.deepEqual(data.hao_hut, { loi: "RPC_TIMEOUT" });
+  assert.equal(data.doi_ngu.tong_so, 1);
+  assert.equal(data.nguyen_lieu.so_sap_het, 1);
+  assert.equal(data.nguyen_lieu.so_thieu_gia_von, 1);
+  assert.ok(!JSON.stringify(data).includes("0909"));
 });
 
 test("khoảng > 62 ngày bị chặn trước khi gọi RPC; tên lạ bị chặn", async () => {
@@ -92,4 +146,21 @@ test("danh_sach_ca: giữ id ca dạng shift_id và đổi giờ UTC sang giờ 
   const shift = (out.du_lieu as { items: { shift: Record<string, unknown> }[] }).items[0].shift;
   assert.equal(shift.shift_id, "ca-1");
   assert.equal(shift.opened_at, "2026-12-02 14:05");
+});
+
+test("danh_sach_quan đếm tong_so_quan và bỏ shop_id/staff_id", async () => {
+  const { rpc } = fakeRpc([
+    { shop_id: "s1", shop_name: "Fore Quận 1", staff_id: "st1", role: "owner", display_name: "Minh", is_current: true },
+    { shop_id: "s2", shop_name: "Fore Quận 3", staff_id: "st2", role: "owner", display_name: "Minh", is_current: false },
+  ]);
+  const out = await runTool("danh_sach_quan", {}, rpc, NOW);
+  assert.equal(out.source, "tong_quan");
+  assert.deepEqual(out.du_lieu, {
+    tong_so_quan: 2,
+    quan_dang_chon: "Fore Quận 1",
+    danh_sach: [
+      { shop_name: "Fore Quận 1", role: "owner", display_name: "Minh", is_current: true },
+      { shop_name: "Fore Quận 3", role: "owner", display_name: "Minh", is_current: false },
+    ],
+  });
 });

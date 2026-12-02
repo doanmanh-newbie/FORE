@@ -5,7 +5,7 @@ import { allowedNumbers, checkAnswer } from "./guard.ts";
 import type { LlmMessage, LlmProvider } from "./llm/types.ts";
 import { LlmUnavailableError, SOURCE_CODES } from "./llm/types.ts";
 import { systemPrompt, WHY_DISCLAIMER } from "./prompt.ts";
-import { type Rpc, runTool, type SourceCode, TOOL_SPECS } from "./tools.ts";
+import { type Rpc, errorCode, runTool, type SourceCode, TOOL_SPECS } from "./tools.ts";
 
 export const MAX_TOOL_CALLS = 6;
 export const MAX_HISTORY = 10;
@@ -33,11 +33,6 @@ export interface AssistantResponse {
 
 const isSource = (v: unknown): v is SourceCode =>
   typeof v === "string" && (SOURCE_CODES as readonly string[]).includes(v);
-
-function errorCode(e: unknown): string {
-  const m = e instanceof Error ? e.message : "";
-  return /^[A-Z_]{3,40}$/.test(m) ? m : "TOOL_FAILED";
-}
 
 export async function answerQuestion(input: {
   messages: LlmMessage[];

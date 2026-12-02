@@ -14,6 +14,91 @@ class FunctionsAssistantRepository implements AssistantRepository {
   static const _maxMessages = 20;
 
   @override
+  Future<AssistantAccessStatus> accessStatus() async {
+    try {
+      final data = await _client.rpc<dynamic>('assistant_access');
+      if (data is Map) {
+        return AssistantAccessStatus.fromJson(Map<String, dynamic>.from(data));
+      }
+      return const AssistantAccessStatus(allowed: true);
+    } on PostgrestException catch (error) {
+      if (error.message == 'OWNER_ONLY' || error.message == 'NOT_LOGGED_IN') {
+        return const AssistantAccessStatus(allowed: false);
+      }
+      return const AssistantAccessStatus(allowed: true);
+    } catch (_) {
+      // Lỗi mạng khi kiểm tra: tạm coi như mở, server vẫn chặn thật khi gửi câu hỏi.
+      return const AssistantAccessStatus(allowed: true);
+    }
+  }
+
+  @override
+  Future<VipRequestStatus> requestVip({String? note}) async {
+    try {
+      final trimmed = note?.trim();
+      final data = await _client.rpc<dynamic>(
+        'assistant_request_vip',
+        params: {
+          if (trimmed != null && trimmed.isNotEmpty) 'p_note': trimmed,
+        },
+      );
+      if (data is Map) return VipRequestStatus.parse(data['status']);
+      return VipRequestStatus.pending;
+    } on PostgrestException catch (error) {
+      throw AssistantFailure.fromCode(error.message);
+    } catch (error) {
+      if (looksLikeNetworkError(error)) {
+        throw AssistantFailure.fromCode('NETWORK');
+      }
+      throw AssistantFailure.fromCode('AI_UNAVAILABLE');
+    }
+  }
+
+  @override
+  Future<VipAdminOverview> vipList() async {
+    try {
+      final data = await _client.rpc<dynamic>('assistant_vip_list');
+      if (data is Map) {
+        return VipAdminOverview.fromJson(Map<String, dynamic>.from(data));
+      }
+      return const VipAdminOverview(requests: [], vips: []);
+    } on PostgrestException catch (error) {
+      throw AssistantFailure.fromCode(error.message);
+    } catch (error) {
+      if (looksLikeNetworkError(error)) {
+        throw AssistantFailure.fromCode('NETWORK');
+      }
+      throw AssistantFailure.fromCode('AI_UNAVAILABLE');
+    }
+  }
+
+  @override
+  Future<void> decideVip({
+    required String email,
+    required bool approve,
+    String? note,
+  }) async {
+    try {
+      final trimmed = note?.trim();
+      await _client.rpc<dynamic>(
+        'assistant_vip_decide',
+        params: {
+          'p_email': email,
+          'p_approve': approve,
+          if (trimmed != null && trimmed.isNotEmpty) 'p_note': trimmed,
+        },
+      );
+    } on PostgrestException catch (error) {
+      throw AssistantFailure.fromCode(error.message);
+    } catch (error) {
+      if (looksLikeNetworkError(error)) {
+        throw AssistantFailure.fromCode('NETWORK');
+      }
+      throw AssistantFailure.fromCode('AI_UNAVAILABLE');
+    }
+  }
+
+  @override
   Future<AssistantReply> ask(List<AssistantTurn> history) async {
     final recent = history.length > _maxMessages
         ? history.sublist(history.length - _maxMessages)

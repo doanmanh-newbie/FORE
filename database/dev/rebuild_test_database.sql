@@ -6420,11 +6420,14 @@ end $$;
 drop trigger if exists shops_seed_roles on shops;
 create trigger shops_seed_roles after insert on shops for each row execute function roles_seed_trg();
 
--- Chỉ còn 2 vai trò: Chủ quán có mọi quyền; Nhân viên chỉ ghi nhận kho (nhập hàng, hao hụt, kiểm kê).
--- Bảng role_permissions / job_role giữ lại cho dữ liệu cũ nhưng không còn được đọc.
 create or replace function app_can(p_perm text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select app_is_owner() or (p_perm = 'inventory.record' and app_staff_id() is not null)
+  select app_is_owner() or coalesce((
+    select rp.allowed
+      from staff s
+      join role_permissions rp on rp.shop_id = s.shop_id and rp.job_role = s.job_role and rp.permission = p_perm
+     where s.id = app_staff_id()
+  ), false)
 $$;
 
 -- Cổng kiểm tra quyền cho hàm có quyền theo vai trò. Trả về id thành viên đang gọi.
@@ -7094,7 +7097,179 @@ begin
   return v_id;
 end $$;
 
--- Lấy một lượt hỏi trợ lý Hỏi Fore (chỉ chủ quán). Giới hạn/quán/ngày kinh doanh (06:00 giờ VN)
+-- Danh sách email được dùng trợ lý Hỏi Fore (VIP). Thêm người bằng SQL hoặc qua màn duyệt VIP của platform_admin.
+-- Không có policy và không cấp quyền: app không đọc/ghi được, chỉ hàm security definer bên dưới đọc.
+create table if not exists assistant_vip (
+  email      text primary key check (email = lower(btrim(email))),
+  note       text,
+  created_at timestamptz not null default now()
+);
+alter table assistant_vip enable row level security;
+revoke all on assistant_vip from public, anon, authenticated;
+
+-- Yêu cầu mở VIP do chủ quán gửi từ màn Hỏi Fore để admin duyệt nhanh.
+create table if not exists assistant_vip_requests (
+  email          text primary key check (email = lower(btrim(email))),
+  user_id        uuid not null,
+  shop_id        uuid references shops(id) on delete set null,
+  shop_name      text,
+  requester_name text,
+  note           text,
+  status         text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  reviewed_by    uuid,
+  reviewed_at    timestamptz
+);
+alter table assistant_vip_requests enable row level security;
+revoke all on assistant_vip_requests from public, anon, authenticated;
+
+-- Email trong JWT có trong danh sách VIP không (so sánh viết thường, bỏ khoảng trắng). Tài khoản không có email → false.
+create or replace function assistant_email_is_vip() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from assistant_vip v
+     where v.email = lower(btrim(coalesce(auth.jwt() ->> 'email', '')))
+  )
+$$;
+revoke all on function assistant_email_is_vip() from public, anon, authenticated;
+
+-- App hỏi trước khi mở ô nhập: chỉ chủ quán có email VIP mới allowed=true.
+-- Kèm trạng thái yêu cầu của chính họ và cờ is_admin (+ pending_count) để admin duyệt ngay trong app.
+create or replace function assistant_access() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_email   text := lower(btrim(coalesce(auth.jwt() ->> 'email', '')));
+  v_allowed boolean := assistant_email_is_vip();
+  v_admin   boolean := is_platform_admin();
+  v_req     text;
+  v_pending integer := 0;
+begin
+  if app_shop_id() is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if v_email <> '' then
+    select r.status into v_req from assistant_vip_requests r where r.email = v_email;
+  end if;
+  if v_admin then
+    select count(*)::integer into v_pending from assistant_vip_requests r where r.status = 'pending';
+  end if;
+  return jsonb_build_object(
+    'allowed', v_allowed,
+    'is_admin', v_admin,
+    'request_status', case when v_allowed then 'approved' else coalesce(v_req, 'none') end,
+    'has_email', v_email <> '',
+    'pending_count', v_pending
+  );
+end $$;
+revoke all on function assistant_access() from public, anon;
+grant execute on function assistant_access() to authenticated;
+
+-- Chủ quán gửi yêu cầu mở VIP từ thẻ khóa để admin duyệt trong app.
+create or replace function assistant_request_vip(p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_shop  uuid := app_shop_id();
+  v_uid   uuid := auth.uid();
+  v_email text := lower(btrim(coalesce(auth.jwt() ->> 'email', '')));
+  v_sname text;
+  v_uname text;
+  v_note  text := nullif(left(btrim(coalesce(p_note, '')), 200), '');
+begin
+  if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if v_email = '' then raise exception 'EMAIL_REQUIRED'; end if;
+  if assistant_email_is_vip() then
+    return jsonb_build_object('status', 'approved');
+  end if;
+  select sh.name into v_sname from shops sh where sh.id = v_shop;
+  select st.full_name into v_uname
+    from staff st
+   where st.shop_id = v_shop and st.auth_user_id = v_uid and st.active
+   limit 1;
+  insert into assistant_vip_requests (email, user_id, shop_id, shop_name, requester_name, note, status)
+  values (v_email, v_uid, v_shop, v_sname, v_uname, v_note, 'pending')
+  on conflict (email) do update set
+    user_id        = excluded.user_id,
+    shop_id        = excluded.shop_id,
+    shop_name      = excluded.shop_name,
+    requester_name = excluded.requester_name,
+    note           = coalesce(excluded.note, assistant_vip_requests.note),
+    status         = 'pending',
+    updated_at     = now(),
+    reviewed_by    = null,
+    reviewed_at    = null;
+  return jsonb_build_object('status', 'pending');
+end $$;
+revoke all on function assistant_request_vip(text) from public, anon;
+grant execute on function assistant_request_vip(text) to authenticated;
+
+-- Platform admin xem danh sách yêu cầu VIP và các email đang có VIP.
+create or replace function assistant_vip_list() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_platform_admin() then raise exception 'FORBIDDEN'; end if;
+  return jsonb_build_object(
+    'requests', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'email', r.email,
+        'shop_name', r.shop_name,
+        'requester_name', r.requester_name,
+        'note', r.note,
+        'status', r.status,
+        'updated_at', r.updated_at
+      ) order by (r.status = 'pending') desc, r.updated_at desc)
+      from assistant_vip_requests r
+    ), '[]'::jsonb),
+    'vips', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'email', v.email,
+        'note', v.note,
+        'created_at', v.created_at
+      ) order by v.created_at desc, v.email)
+      from assistant_vip v
+    ), '[]'::jsonb)
+  );
+end $$;
+revoke all on function assistant_vip_list() from public, anon;
+grant execute on function assistant_vip_list() to authenticated;
+
+-- Platform admin duyệt, từ chối hoặc thêm/gỡ trực tiếp một email VIP.
+create or replace function assistant_vip_decide(
+  p_email   text,
+  p_approve boolean,
+  p_note    text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_note  text := nullif(left(btrim(coalesce(p_note, '')), 200), '');
+begin
+  if not is_platform_admin() then raise exception 'FORBIDDEN'; end if;
+  if v_email = '' or position('@' in v_email) = 0 then raise exception 'INPUT_INVALID'; end if;
+  if coalesce(p_approve, false) then
+    insert into assistant_vip (email, note)
+    values (v_email, coalesce(v_note, 'đã duyệt'))
+    on conflict (email) do update set
+      note = coalesce(v_note, assistant_vip.note);
+    update assistant_vip_requests
+       set status = 'approved',
+           reviewed_by = auth.uid(),
+           reviewed_at = now(),
+           updated_at = now()
+     where email = v_email;
+  else
+    delete from assistant_vip where email = v_email;
+    update assistant_vip_requests
+       set status = 'rejected',
+           reviewed_by = auth.uid(),
+           reviewed_at = now(),
+           updated_at = now()
+     where email = v_email;
+  end if;
+  return jsonb_build_object('email', v_email, 'approved', coalesce(p_approve, false));
+end $$;
+revoke all on function assistant_vip_decide(text, boolean, text) from public, anon;
+grant execute on function assistant_vip_decide(text, boolean, text) to authenticated;
+
+-- Lấy một lượt hỏi trợ lý Hỏi Fore (chỉ chủ quán có email VIP). Giới hạn/quán/ngày kinh doanh (06:00 giờ VN)
 -- lấy từ app_config 'assistant_daily_limit' (mặc định 50). Còn lượt → ghi events và allowed=true.
 create or replace function assistant_take_quota() returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -7105,6 +7280,7 @@ declare
   v_start timestamptz;
 begin
   if v_shop is null or not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if not assistant_email_is_vip() then raise exception 'VIP_REQUIRED'; end if;
   -- khóa theo quán để hai câu hỏi cùng lúc không vượt giới hạn
   perform pg_advisory_xact_lock(hashtext('assistant_quota:' || v_shop::text));
   select case when jsonb_typeof(c.value) = 'number' then (c.value #>> '{}')::integer end

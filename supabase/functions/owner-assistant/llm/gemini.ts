@@ -19,18 +19,30 @@ type Part = Record<string, unknown>;
 type Content = { role: "user" | "model"; parts: Part[] };
 
 const RETRY_503 = 1;
+// Gemini lúc quá tải có thể treo hơn 80 giây rồi mới trả 503; Supabase cắt hàm ở ~150 giây (HTTP 546)
+// nên app chỉ thấy "tạm ngưng". Mỗi lần gọi tối đa 25 giây, cả câu hỏi tối đa 100 giây, hết giờ coi như "bận".
+const CALL_TIMEOUT_MS = 25_000;
+const REQUEST_BUDGET_MS = 100_000;
+const MIN_CALL_MS = 3_000;
+
+export type GeminiTiming = { callTimeoutMs?: number; budgetMs?: number };
 
 export class GeminiProvider implements LlmProvider {
   private readonly model: string;
   private readonly apiKey: string;
   private readonly fetchFn: typeof fetch;
   private readonly retryDelayMs: number;
+  private readonly callTimeoutMs: number;
+  private readonly budgetMs: number;
+  private deadline?: number;
   // Gemini 3 trả thoughtSignature kèm functionCall và yêu cầu gửi lại nguyên phần đó.
   private readonly rawCalls = new Map<string, Part>();
   private seq = 0;
 
-  constructor(env: LlmEnv, fetchFn: typeof fetch = fetch, retryDelayMs = 800) {
+  constructor(env: LlmEnv, fetchFn: typeof fetch = fetch, retryDelayMs = 800, timing: GeminiTiming = {}) {
     this.retryDelayMs = retryDelayMs;
+    this.callTimeoutMs = timing.callTimeoutMs ?? CALL_TIMEOUT_MS;
+    this.budgetMs = timing.budgetMs ?? REQUEST_BUDGET_MS;
     this.model = env.AI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
     this.apiKey = env.GEMINI_API_KEY ?? "";
     this.fetchFn = fetchFn;
@@ -114,25 +126,34 @@ export class GeminiProvider implements LlmProvider {
   }
 
   private async call(body: unknown): Promise<{ parts: Part[] }> {
+    this.deadline ??= Date.now() + this.budgetMs;
     let res: Response | undefined;
     for (let attempt = 0; attempt <= RETRY_503; attempt++) {
+      const remaining = this.deadline - Date.now();
+      if (remaining < MIN_CALL_MS) throw new LlmBusyError();
+      const started = Date.now();
       try {
-        const started = Date.now();
         res = await this.fetchFn(`${BASE}/${encodeURIComponent(this.model)}:generateContent`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(Math.min(this.callTimeoutMs, remaining)),
         });
         console.log(`gemini ${this.model} ${res.status} ${Date.now() - started}ms`);
-      } catch {
-        throw new LlmUnavailableError("AI_NETWORK");
+      } catch (e) {
+        if (!isTimeout(e)) throw new LlmUnavailableError("AI_NETWORK");
+        // Hết giờ chờ = Gemini đang nghẽn: xử lý như 503 (thử lại một lần nếu còn ngân sách).
+        console.error(`gemini ${this.model} hết giờ sau ${Date.now() - started}ms lần ${attempt + 1}`);
+        res = undefined;
+        if (attempt < RETRY_503) continue;
+        throw new LlmBusyError();
       }
       if (!res.ok) await logGeminiError(res, this.model, attempt);
       // 503 = Gemini quá tải tạm thời: thử lại một lần rồi mới báo "đang bận".
       if (res.status !== 503) break;
       if (attempt < RETRY_503) await new Promise((r) => setTimeout(r, this.retryDelayMs));
     }
-    if (!res) throw new LlmUnavailableError("AI_NETWORK");
+    if (!res) throw new LlmBusyError();
     if (res.status === 429 || res.status === 503) throw new LlmBusyError();
     if (!res.ok) throw new LlmUnavailableError(`AI_HTTP_${res.status}`);
     let data: { candidates?: { content?: { parts?: Part[] } }[] };
@@ -145,6 +166,11 @@ export class GeminiProvider implements LlmProvider {
     if (!Array.isArray(parts)) throw new LlmUnavailableError("AI_BAD_RESPONSE");
     return { parts };
   }
+}
+
+function isTimeout(e: unknown): boolean {
+  const name = (e as { name?: string } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
 }
 
 function hasProperties(schema: Record<string, unknown>): boolean {

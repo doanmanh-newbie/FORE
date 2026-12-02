@@ -25,12 +25,16 @@ class AssistantSource {
   const AssistantSource({required this.code, required this.label});
   final AssistantSourceCode code;
   final String label;
+
+  Map<String, dynamic> toJson() => {'code': code.wire, 'label': label};
 }
 
 class AssistantFact {
   const AssistantFact({required this.label, required this.value});
   final String label;
   final String value;
+
+  Map<String, dynamic> toJson() => {'label': label, 'value': value};
 }
 
 class AssistantReply {
@@ -68,14 +72,88 @@ class AssistantReply {
   final List<AssistantSource> sources;
   final List<AssistantFact> facts;
   final bool verified;
+
+  Map<String, dynamic> toJson() => {
+        'answer': answer,
+        'sources': [for (final s in sources) s.toJson()],
+        'facts': [for (final f in facts) f.toJson()],
+        'verified': verified,
+      };
 }
 
 /// Một lượt trong hội thoại: câu của chủ quán, hoặc câu trả lời của trợ lý.
 class AssistantTurn {
   const AssistantTurn({required this.fromUser, required this.text, this.reply});
+
+  factory AssistantTurn.fromJson(Map<String, dynamic> json) {
+    final fromUser = json['fromUser'] == true;
+    final rawReply = json['reply'];
+    final reply = !fromUser && rawReply is Map
+        ? AssistantReply.fromJson(Map<String, dynamic>.from(rawReply))
+        : null;
+    return AssistantTurn(
+      fromUser: fromUser,
+      text: '${json['text'] ?? ''}',
+      reply: reply,
+    );
+  }
+
   final bool fromUser;
   final String text;
   final AssistantReply? reply;
+
+  Map<String, dynamic> toJson() => {
+        'fromUser': fromUser,
+        'text': text,
+        if (reply != null) 'reply': reply!.toJson(),
+      };
+}
+
+/// Một đoạn hội thoại Hỏi Fore đã lưu trên thiết bị.
+class AssistantConversation {
+  const AssistantConversation({
+    required this.id,
+    required this.title,
+    required this.updatedAt,
+    required this.turns,
+  });
+
+  factory AssistantConversation.fromJson(Map<String, dynamic> json) =>
+      AssistantConversation(
+        id: '${json['id'] ?? ''}',
+        title: '${json['title'] ?? ''}',
+        updatedAt: DateTime.tryParse('${json['updatedAt'] ?? ''}') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+        turns: [
+          for (final item in (json['turns'] as List<dynamic>? ?? const []))
+            if (item is Map)
+              AssistantTurn.fromJson(Map<String, dynamic>.from(item)),
+        ],
+      );
+
+  final String id;
+  final String title;
+  final DateTime updatedAt;
+  final List<AssistantTurn> turns;
+
+  AssistantConversation copyWith({
+    String? title,
+    DateTime? updatedAt,
+    List<AssistantTurn>? turns,
+  }) =>
+      AssistantConversation(
+        id: id,
+        title: title ?? this.title,
+        updatedAt: updatedAt ?? this.updatedAt,
+        turns: turns ?? this.turns,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'updatedAt': updatedAt.toIso8601String(),
+        'turns': [for (final t in turns) t.toJson()],
+      };
 }
 
 /// Lỗi trợ lý đã đổi sang câu tiếng Việt hiển thị được.
@@ -85,6 +163,12 @@ class AssistantFailure implements Exception {
   final String message;
 
   static const messages = <String, String>{
+    'VIP_REQUIRED':
+        'Hỏi Fore là tính năng VIP. Nạp VIP 50.000đ để sử dụng.',
+    'EMAIL_REQUIRED':
+        'Tài khoản đăng nhập bằng số điện thoại chưa có email để dùng VIP.',
+    'FORBIDDEN': 'Chỉ quản trị viên mới duyệt được yêu cầu VIP.',
+    'INPUT_INVALID': 'Email không hợp lệ.',
     'QUOTA_EXCEEDED': 'Hôm nay quán đã dùng hết lượt hỏi, mai hỏi tiếp nhé.',
     'AI_BUSY': 'Trợ lý đang bận, thử lại sau ít phút.',
     'AI_UNAVAILABLE':
@@ -98,4 +182,107 @@ class AssistantFailure implements Exception {
 
   @override
   String toString() => 'AssistantFailure($code)';
+}
+
+enum VipRequestStatus {
+  none,
+  pending,
+  approved,
+  rejected;
+
+  static VipRequestStatus parse(Object? value) => switch (value) {
+        'pending' => VipRequestStatus.pending,
+        'approved' => VipRequestStatus.approved,
+        'rejected' => VipRequestStatus.rejected,
+        _ => VipRequestStatus.none,
+      };
+}
+
+class AssistantAccessStatus {
+  const AssistantAccessStatus({
+    required this.allowed,
+    this.isAdmin = false,
+    this.requestStatus = VipRequestStatus.none,
+    this.hasEmail = true,
+    this.pendingCount = 0,
+  });
+
+  factory AssistantAccessStatus.fromJson(Map<String, dynamic> json) =>
+      AssistantAccessStatus(
+        allowed: json['allowed'] == true,
+        isAdmin: json['is_admin'] == true,
+        requestStatus: VipRequestStatus.parse(json['request_status']),
+        hasEmail: json['has_email'] != false,
+        pendingCount: (json['pending_count'] as num?)?.toInt() ?? 0,
+      );
+
+  final bool allowed;
+  final bool isAdmin;
+  final VipRequestStatus requestStatus;
+  final bool hasEmail;
+  final int pendingCount;
+}
+
+class VipRequestEntry {
+  const VipRequestEntry({
+    required this.email,
+    this.shopName = '',
+    this.requesterName = '',
+    this.note = '',
+    this.status = VipRequestStatus.pending,
+    this.updatedAt = '',
+  });
+
+  factory VipRequestEntry.fromJson(Map<String, dynamic> json) =>
+      VipRequestEntry(
+        email: '${json['email'] ?? ''}',
+        shopName: '${json['shop_name'] ?? ''}',
+        requesterName: '${json['requester_name'] ?? ''}',
+        note: '${json['note'] ?? ''}',
+        status: VipRequestStatus.parse(json['status']),
+        updatedAt: '${json['updated_at'] ?? ''}',
+      );
+
+  final String email;
+  final String shopName;
+  final String requesterName;
+  final String note;
+  final VipRequestStatus status;
+  final String updatedAt;
+}
+
+class VipEmailEntry {
+  const VipEmailEntry({required this.email, this.note = ''});
+
+  factory VipEmailEntry.fromJson(Map<String, dynamic> json) => VipEmailEntry(
+        email: '${json['email'] ?? ''}',
+        note: '${json['note'] ?? ''}',
+      );
+
+  final String email;
+  final String note;
+}
+
+class VipAdminOverview {
+  const VipAdminOverview({
+    required this.requests,
+    required this.vips,
+  });
+
+  factory VipAdminOverview.fromJson(Map<String, dynamic> json) =>
+      VipAdminOverview(
+        requests: [
+          for (final row in (json['requests'] as List<dynamic>? ?? const []))
+            if (row is Map)
+              VipRequestEntry.fromJson(Map<String, dynamic>.from(row)),
+        ],
+        vips: [
+          for (final row in (json['vips'] as List<dynamic>? ?? const []))
+            if (row is Map)
+              VipEmailEntry.fromJson(Map<String, dynamic>.from(row)),
+        ],
+      );
+
+  final List<VipRequestEntry> requests;
+  final List<VipEmailEntry> vips;
 }

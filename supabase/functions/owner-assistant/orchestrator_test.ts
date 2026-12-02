@@ -144,3 +144,63 @@ test("lịch sử cắt 10 tin không bắt đầu bằng tin trợ lý", async 
   assert.equal(seen[0][0].role, "user");
   assert.equal((seen[0][0] as { text: string }).text, "tin 2");
 });
+
+test("câu đếm nhân viên sau doi_ngu → verified", async () => {
+  const teamRpc = (fn: string) =>
+    Promise.resolve(
+      fn === "team_overview"
+        ? {
+            members: [
+              { full_name: "An", role: "staff", joined_at: "2026-11-15", active: true },
+              { full_name: "Bình", role: "cashier", joined_at: "2026-11-16", active: true },
+              { full_name: "Chi", role: "staff", joined_at: "2026-11-17", active: false },
+              { full_name: "Dũng", role: "staff", joined_at: "2026-11-18", active: false },
+            ],
+          }
+        : {},
+    );
+  const { llm } = scripted([
+    call("t1", "doi_ngu"),
+    final("Quán có 4 nhân viên, 2 đang làm.", { sources: ["nhan_vien"] }),
+  ]);
+  const r = await answerQuestion({
+    messages: [{ role: "user", text: "Quán có tổng bao nhiêu nhân viên?" }],
+    rpc: teamRpc,
+    llm,
+    now: NOW,
+  });
+  assert.equal(r.verified, true);
+  assert.equal(r.answer, "Quán có 4 nhân viên, 2 đang làm.");
+});
+
+test("SYSTEM_PROMPT có hướng dẫn dùng app và gạch đầu dòng", () => {
+  assert.ok(SYSTEM_PROMPT.includes("Đối soát"));
+  assert.ok(SYSTEM_PROMPT.includes("ra_soat_hom_nay"));
+  assert.ok(SYSTEM_PROMPT.includes("danh_sach_quan"));
+  assert.ok(SYSTEM_PROMPT.includes("Bắt đầu nhanh"));
+  assert.ok(SYSTEM_PROMPT.includes("3–6 gạch đầu dòng"));
+});
+
+test("câu hỏi có mấy quán sau danh_sach_quan → verified", async () => {
+  const shopsRpc = (fn: string) =>
+    Promise.resolve(
+      fn === "my_shops"
+        ? [
+            { shop_id: "s1", shop_name: "Fore A", staff_id: "u1", role: "owner", display_name: "An", is_current: true },
+            { shop_id: "s2", shop_name: "Fore B", staff_id: "u2", role: "owner", display_name: "An", is_current: false },
+          ]
+        : {},
+    );
+  const { llm } = scripted([
+    call("q1", "danh_sach_quan"),
+    final("Bạn hiện có 2 quán, đang xem Fore A.", { sources: ["tong_quan"] }),
+  ]);
+  const r = await answerQuestion({
+    messages: [{ role: "user", text: "hiện tại tôi có mấy quán" }],
+    rpc: shopsRpc,
+    llm,
+    now: NOW,
+  });
+  assert.equal(r.verified, true);
+  assert.equal(r.answer, "Bạn hiện có 2 quán, đang xem Fore A.");
+});

@@ -23,7 +23,7 @@
 //        -H "Authorization: Bearer <JWT chủ quán>" -H "content-type: application/json" \
 //        -d '{"messages":[{"role":"user","text":"Hôm nay hao hụt bao nhiêu?"}]}'
 //
-// Lỗi: OWNER_ONLY 403 · QUOTA_EXCEEDED 429 · AI_BUSY 503 · AI_UNAVAILABLE 503 · BAD_REQUEST 400.
+// Lỗi: OWNER_ONLY 403 · VIP_REQUIRED 403 · QUOTA_EXCEEDED 429 · AI_BUSY 503 · AI_UNAVAILABLE 503 · BAD_REQUEST 400.
 // Không log nội dung câu hỏi/câu trả lời.
 // =====================================================================================
 
@@ -90,6 +90,7 @@ Deno.serve(async (req) => {
     quota = (await rpc("assistant_take_quota")) as { allowed?: boolean } | null;
   } catch (e) {
     const code = (e as Error).message;
+    if (code === "VIP_REQUIRED") return fail(403, "VIP_REQUIRED");
     if (code === "OWNER_ONLY" || code === "NOT_LOGGED_IN") return fail(403, "OWNER_ONLY");
     console.error("owner-assistant quota", code);
     return fail(503, "AI_UNAVAILABLE");

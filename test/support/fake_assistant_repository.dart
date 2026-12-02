@@ -16,8 +16,75 @@ class FakeAssistantRepository implements AssistantRepository {
   );
   AssistantFailure? failure;
   Completer<void>? gate;
+  bool access = true;
+  bool isAdmin = false;
+  bool hasEmail = true;
+  VipRequestStatus requestStatus = VipRequestStatus.none;
+  int pendingCount = 0;
+  List<VipRequestEntry> vipRequests = [];
+  List<VipEmailEntry> vipEmails = [];
+  String? lastRequestNote;
+  String? lastDecidedEmail;
+  bool? lastDecidedApprove;
   int calls = 0;
   List<AssistantTurn> lastHistory = const [];
+
+  @override
+  Future<AssistantAccessStatus> accessStatus() async => AssistantAccessStatus(
+        allowed: access,
+        isAdmin: isAdmin,
+        requestStatus: requestStatus,
+        hasEmail: hasEmail,
+        pendingCount: pendingCount,
+      );
+
+  @override
+  Future<VipRequestStatus> requestVip({String? note}) async {
+    lastRequestNote = note;
+    if (failure != null) throw failure!;
+    requestStatus = VipRequestStatus.pending;
+    pendingCount++;
+    return requestStatus;
+  }
+
+  @override
+  Future<VipAdminOverview> vipList() async => VipAdminOverview(
+        requests: List.unmodifiable(vipRequests),
+        vips: List.unmodifiable(vipEmails),
+      );
+
+  @override
+  Future<void> decideVip({
+    required String email,
+    required bool approve,
+    String? note,
+  }) async {
+    lastDecidedEmail = email;
+    lastDecidedApprove = approve;
+    vipRequests = [
+      for (final r in vipRequests)
+        if (r.email == email)
+          VipRequestEntry(
+            email: r.email,
+            shopName: r.shopName,
+            requesterName: r.requesterName,
+            note: r.note,
+            status:
+                approve ? VipRequestStatus.approved : VipRequestStatus.rejected,
+          )
+        else
+          r,
+    ];
+    if (approve) {
+      if (!vipEmails.any((v) => v.email == email)) {
+        vipEmails = [...vipEmails, VipEmailEntry(email: email, note: note ?? 'đã duyệt')];
+      }
+    } else {
+      vipEmails = vipEmails.where((v) => v.email != email).toList();
+    }
+    pendingCount =
+        vipRequests.where((r) => r.status == VipRequestStatus.pending).length;
+  }
 
   @override
   Future<AssistantReply> ask(List<AssistantTurn> history) async {

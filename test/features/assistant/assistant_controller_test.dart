@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fore/features/assistant/application/assistant_controller.dart';
+import 'package:fore/features/assistant/data/assistant_history_store.dart';
 import 'package:fore/features/assistant/domain/assistant_models.dart';
 import 'package:fore/features/assistant/domain/assistant_repository.dart';
 
@@ -72,5 +73,84 @@ void main() {
     expect(repo.lastHistory.map((t) => t.fromUser), [true, false, true]);
     expect(assistantMessages(repo.lastHistory).last,
         {'role': 'user', 'text': 'câu 2'});
+  });
+
+  test('hasAccess false → locked true; ask ném VIP_REQUIRED → locked bật',
+      () async {
+    final lockedRepo = FakeAssistantRepository()..access = false;
+    final lockedController = AssistantController(lockedRepo);
+    await lockedController.load();
+    expect(lockedController.locked, isTrue);
+
+    final repo = FakeAssistantRepository()
+      ..failure = AssistantFailure.fromCode('VIP_REQUIRED');
+    final controller = AssistantController(repo);
+    await controller.load();
+    expect(controller.locked, isFalse);
+    await controller.send('hôm nay bán bao nhiêu?');
+    expect(controller.locked, isTrue);
+  });
+
+  test('mỗi lần load bắt đầu đoạn chat mới, lưu danh sách và mở lại/xóa được',
+      () async {
+    final store = AssistantHistoryStore.memory();
+    final repo = FakeAssistantRepository();
+    final first = AssistantController(repo, historyStore: store, historyKey: 's1');
+    await first.load();
+    await first.send('hôm nay hao hụt bao nhiêu?');
+    expect(first.turns.length, 2);
+    expect(first.conversations.length, 1);
+
+    // Lần mở lại mới → khung chat trống (đoạn mới), nhưng đoạn cũ còn trong danh sách.
+    final second = AssistantController(repo, historyStore: store, historyKey: 's1');
+    await second.load();
+    expect(second.turns, isEmpty);
+    expect(second.conversations.length, 1);
+    expect(second.conversations.first.title, 'hôm nay hao hụt bao nhiêu?');
+
+    second.openConversation(second.conversations.first.id);
+    expect(second.turns.length, 2);
+    expect(second.turns.last.reply?.answer, repo.reply.answer);
+
+    second.startNewChat();
+    expect(second.turns, isEmpty);
+
+    await second.clearHistory();
+    expect(second.conversations, isEmpty);
+
+    final third = AssistantController(repo, historyStore: store, historyKey: 's1');
+    await third.load();
+    expect(third.conversations, isEmpty);
+  });
+
+  test('gửi yêu cầu VIP, kiểm tra lại khi được duyệt, và admin duyệt',
+      () async {
+    final repo = FakeAssistantRepository()
+      ..access = false
+      ..vipRequests = [
+        const VipRequestEntry(
+          email: 'ban@test.vn',
+          shopName: 'Quán Bạn',
+          note: 'đã chuyển 50k',
+        ),
+      ];
+    final controller = AssistantController(repo);
+    await controller.load();
+    expect(controller.locked, isTrue);
+    expect(controller.requestStatus, VipRequestStatus.none);
+
+    await controller.requestVip(note: 'đã chuyển 50k');
+    expect(repo.lastRequestNote, 'đã chuyển 50k');
+    expect(controller.requestStatus, VipRequestStatus.pending);
+
+    repo.access = true;
+    await controller.refreshAccess();
+    expect(controller.locked, isFalse);
+
+    repo.isAdmin = true;
+    await controller.decideVip(email: 'ban@test.vn', approve: true);
+    expect(repo.lastDecidedEmail, 'ban@test.vn');
+    expect(repo.lastDecidedApprove, isTrue);
+    expect(controller.pendingVipCount, 0);
   });
 }

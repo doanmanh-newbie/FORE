@@ -93,3 +93,19 @@ test("503 → thử lại một lần rồi thành công; 503 hai lần → LlmB
   );
   assert.equal(bad.requests.length, 2);
 });
+
+test("Gemini treo → hết giờ, thử lại một lần rồi LlmBusyError (không để Supabase cắt hàm)", async () => {
+  let calls = 0;
+  const hang = ((_url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    return new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+    });
+  }) as typeof fetch;
+  await assert.rejects(
+    new GeminiProvider(ENV, hang, 0, { callTimeoutMs: 50, budgetMs: 10_000 })
+      .next("s", [{ role: "user", text: "?" }], TOOL_SPECS),
+    LlmBusyError,
+  );
+  assert.equal(calls, 2);
+});

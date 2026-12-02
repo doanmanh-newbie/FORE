@@ -3,6 +3,14 @@ import 'assistant_models.dart';
 /// Hỏi trợ lý Hỏi Fore. [history] gồm mọi lượt, lượt cuối là câu hỏi mới của chủ quán.
 /// Lỗi luôn là [AssistantFailure].
 abstract interface class AssistantRepository {
+  Future<AssistantAccessStatus> accessStatus();
+  Future<VipRequestStatus> requestVip({String? note});
+  Future<VipAdminOverview> vipList();
+  Future<void> decideVip({
+    required String email,
+    required bool approve,
+    String? note,
+  });
   Future<AssistantReply> ask(List<AssistantTurn> history);
 }
 

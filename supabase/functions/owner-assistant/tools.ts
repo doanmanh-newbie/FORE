@@ -27,6 +27,12 @@ const NONE: JsonSchema = { type: "object", properties: {} };
 
 export const TOOL_SPECS: ToolSpec[] = [
   {
+    name: "ra_soat_hom_nay",
+    description: "Rà soát nhanh tình hình quán hôm nay trong một lần gọi: ca đang mở, ca vàng/đỏ cần xử lý, nguyên liệu sắp hết/thiếu giá vốn, hao hụt hôm nay, đội ngũ.",
+    parameters: NONE,
+    source: "tong_quan",
+  },
+  {
     name: "tong_quan",
     description: "Tổng quan một ngày kinh doanh: ca đang mở, tiền mặt/chuyển khoản, số bill, việc cần xử lý, nguyên liệu sắp hết.",
     parameters: { type: "object", properties: { ngay: DATE } },
@@ -91,6 +97,12 @@ export const TOOL_SPECS: ToolSpec[] = [
     description: "Nhân viên của quán: tên, vai trò, ngày vào (joined_at), còn làm không.",
     parameters: NONE,
     source: "nhan_vien",
+  },
+  {
+    name: "danh_sach_quan",
+    description: "Danh sách các quán/chi nhánh của tài khoản hiện tại và tổng số quán đang quản lý.",
+    parameters: NONE,
+    source: "tong_quan",
   },
   {
     name: "nhat_ky",
@@ -165,11 +177,70 @@ function pick(row: unknown, keys: string[]): Record<string, unknown> {
   return Object.fromEntries(keys.filter((k) => k in src).map((k) => [k, src[k]]));
 }
 
+export function errorCode(e: unknown): string {
+  const m = e instanceof Error ? e.message : "";
+  return /^[A-Z_]{3,40}$/.test(m) ? m : "TOOL_FAILED";
+}
+
+function formatTeam(raw: unknown) {
+  const obj = raw as { members?: unknown[] } | null;
+  const list = Array.isArray(obj?.members) ? obj.members : [];
+  const members = list.map((m) => pick(m, ["full_name", "role", "joined_at", "active"]));
+  return {
+    tong_so: members.length,
+    dang_lam: members.filter((m) => m.active === true).length,
+    members,
+  };
+}
+
+function summarizeCatalog(raw: unknown) {
+  if (!Array.isArray(raw)) return raw;
+  const active = raw.filter((r) => (r as { active?: unknown } | null)?.active !== false);
+  const sap_het = active.filter((r) => {
+    const s = (r as { status?: unknown } | null)?.status;
+    return s === "low" || s === "out";
+  });
+  const thieu_gia_von = active.filter((r) => (r as { unit_cost?: unknown } | null)?.unit_cost == null);
+  return {
+    tong_so: active.length,
+    so_sap_het: sap_het.length,
+    sap_het,
+    so_thieu_gia_von: thieu_gia_von.length,
+    thieu_gia_von: thieu_gia_von.map((r) => pick(r, ["name", "group_name", "unit", "stock"])),
+  };
+}
+
 // ---------- thực thi ----------
 
 type Runner = (args: Record<string, unknown>, rpc: Rpc, now: Date) => Promise<unknown>;
 
 const RUNNERS: Record<string, Runner> = {
+  ra_soat_hom_nay: async (_args, rpc, now) => {
+    const from = businessDayStart(now);
+    const to = new Date(from.getTime() + DAY_MS);
+    const weekFrom = new Date(from.getTime() - 6 * DAY_MS);
+    const todayStr = businessDate(from);
+    const safe = async (run: () => Promise<unknown>) => {
+      try {
+        return trim(await run());
+      } catch (e) {
+        return { loi: errorCode(e) };
+      }
+    };
+    const tong_quan = await safe(() => rpc("owner_dashboard", { p_from: from.toISOString(), p_to: to.toISOString() }));
+    const ca_can_xu_ly = await safe(() =>
+      rpc("owner_shift_list", {
+        p_from: weekFrom.toISOString(),
+        p_to: to.toISOString(),
+        p_filter: "attention",
+        p_limit: 20,
+      })
+    );
+    const nguyen_lieu = await safe(async () => summarizeCatalog(await rpc("inv_catalog", {})));
+    const hao_hut = await safe(() => rpc("inv_waste_overview", { p_from: todayStr, p_to: todayStr }));
+    const doi_ngu = await safe(async () => formatTeam(await rpc("team_overview", {})));
+    return { tong_quan, ca_can_xu_ly, nguyen_lieu, hao_hut, doi_ngu };
+  },
   tong_quan: async (args, rpc, now) => {
     const from = dateStart(args.ngay, businessDayStart(now));
     const to = new Date(from.getTime() + DAY_MS);
@@ -213,11 +284,25 @@ const RUNNERS: Record<string, Runner> = {
     const r = range(args, now, 7);
     return trim(await rpc("inv_week_review", { p_from: r.fromDate, p_to: r.toDate }));
   },
-  thuc_don: async (_args, rpc) => trim(await rpc("menu_overview", {})),
-  doi_ngu: async (_args, rpc) => {
-    const raw = (await rpc("team_overview", {})) as { members?: unknown[] } | null;
-    const members = Array.isArray(raw?.members) ? raw.members : [];
-    return { members: members.map((m) => pick(m, ["full_name", "role", "joined_at", "active"])) };
+  thuc_don: async (_args, rpc) => {
+    const raw = await rpc("menu_overview", {});
+    const out = trim(raw);
+    const items = (raw as { items?: unknown } | null)?.items;
+    if (out && typeof out === "object" && !Array.isArray(out) && Array.isArray(items)) {
+      return { tong_mon: items.length, ...(out as Record<string, unknown>) };
+    }
+    return out;
+  },
+  doi_ngu: async (_args, rpc) => formatTeam(await rpc("team_overview", {})),
+  danh_sach_quan: async (_args, rpc) => {
+    const raw = await rpc("my_shops", {});
+    const rows = Array.isArray(raw) ? raw : [];
+    const danh_sach = rows.map((r) => pick(r, ["shop_name", "role", "display_name", "is_current"]));
+    return {
+      tong_so_quan: danh_sach.length,
+      quan_dang_chon: danh_sach.find((s) => s.is_current === true)?.shop_name ?? null,
+      danh_sach,
+    };
   },
   nhat_ky: async (args, rpc, now) => {
     const r = range(args, now);
