@@ -117,14 +117,17 @@ export class GeminiProvider implements LlmProvider {
     let res: Response | undefined;
     for (let attempt = 0; attempt <= RETRY_503; attempt++) {
       try {
+        const started = Date.now();
         res = await this.fetchFn(`${BASE}/${encodeURIComponent(this.model)}:generateContent`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
           body: JSON.stringify(body),
         });
+        console.log(`gemini ${this.model} ${res.status} ${Date.now() - started}ms`);
       } catch {
         throw new LlmUnavailableError("AI_NETWORK");
       }
+      if (!res.ok) await logGeminiError(res, this.model, attempt);
       // 503 = Gemini quá tải tạm thời: thử lại một lần rồi mới báo "đang bận".
       if (res.status !== 503) break;
       if (attempt < RETRY_503) await new Promise((r) => setTimeout(r, this.retryDelayMs));
@@ -165,5 +168,15 @@ function tryJson(text: string): unknown {
     return v && typeof v === "object" && typeof (v as { answer?: unknown }).answer === "string" ? v : undefined;
   } catch {
     return undefined;
+  }
+}
+
+// Ghi lý do lỗi Google trả về (không có khóa) để chẩn đoán trên Supabase Logs.
+async function logGeminiError(res: Response, model: string, attempt: number): Promise<void> {
+  try {
+    const text = await res.clone().text();
+    console.error(`gemini ${model} HTTP ${res.status} lần ${attempt + 1}: ${text.slice(0, 400)}`);
+  } catch {
+    console.error(`gemini ${model} HTTP ${res.status} lần ${attempt + 1}`);
   }
 }
