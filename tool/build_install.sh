@@ -15,6 +15,8 @@ modules=(
   07_inventory.sql
   08_settings.sql
   09_admin.sql
+  10_sales_insights.sql
+  11_loyalty.sql
 )
 
 {

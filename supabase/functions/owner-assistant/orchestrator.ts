@@ -4,10 +4,13 @@ import { businessDate } from "./business_day.ts";
 import { allowedNumbers, checkAnswer } from "./guard.ts";
 import type { LlmMessage, LlmProvider } from "./llm/types.ts";
 import { LlmUnavailableError, SOURCE_CODES } from "./llm/types.ts";
+import { PRODUCT_KNOWLEDGE } from "./product_knowledge.ts";
 import { systemPrompt, WHY_DISCLAIMER } from "./prompt.ts";
 import { type Rpc, errorCode, runTool, type SourceCode, TOOL_SPECS } from "./tools.ts";
 
 export const MAX_TOOL_CALLS = 6;
+/** Mã màn đặt cuối một bước hướng dẫn, ví dụ "[[doi_soat]]". */
+export const STEP_MARKER_RE = /\[\[\s*([a-z_]+)\s*\]\]/g;
 export const MAX_HISTORY = 10;
 export const UNSURE_TEXT = "Mình chưa chắc con số này, bạn mở màn nguồn để xem.";
 export const TOO_MANY_TOOLS_TEXT = "Câu hỏi này cần tra quá nhiều dữ liệu, bạn hỏi cụ thể hơn nhé.";
@@ -136,9 +139,19 @@ export async function answerQuestion(input: {
     if (!json || typeof json.answer !== "string" || json.answer.trim() === "") {
       throw new LlmUnavailableError("AI_BAD_RESPONSE");
     }
-    const answer = json.answer.trim();
-    const allowed = allowedNumbers([...results.values(), today], questionText);
-    const sources = sourcesOf(json.sources);
+    // Mã màn gắn theo từng bước: "[[doi_soat]]". Mã lạ bị xóa; mã hợp lệ cũng được đưa vào sources
+    // để app có nhãn và target cho nút "Mở" đặt ngay tại bước đó.
+    const inlineCodes: SourceCode[] = [];
+    const answer = json.answer.trim().replace(STEP_MARKER_RE, (_m, code: string) => {
+      if (!isSource(code)) return "";
+      if (!inlineCodes.includes(code)) inlineCodes.push(code);
+      return `[[${code}]]`;
+    }).replace(/[ \t]+\n/g, "\n").trim();
+    // Câu hỏi về thiết kế Fore (không tra dữ liệu quán): cho phép số trong tài liệu sản phẩm
+    // (ngưỡng 3%/5%, 06:00, ví dụ minh họa). Đã tra dữ liệu quán thì chỉ số từ công cụ mới hợp lệ.
+    const numberSources = results.size === 0 ? [today, PRODUCT_KNOWLEDGE] : [...results.values(), today];
+    const allowed = allowedNumbers(numberSources, questionText);
+    const sources = sourcesOf([...(Array.isArray(json.sources) ? json.sources : []), ...inlineCodes]);
 
     const facts = (Array.isArray(json.facts) ? json.facts : [])
       .filter((f): f is { label: string; value: string; tool_call_id: string } =>
@@ -146,7 +159,10 @@ export async function answerQuestion(input: {
       .filter((f) => results.has(f.tool_call_id) && checkAnswer(f.value, allowed).ok)
       .map((f) => ({ label: f.label, value: f.value }));
 
-    const checked = answer.split(WHY_DISCLAIMER).join(" ");
+    // Số thứ tự "Bước 2" và mã màn không phải số liệu của quán nên bỏ qua khi kiểm số.
+    const checked = answer.split(WHY_DISCLAIMER).join(" ")
+      .replace(STEP_MARKER_RE, " ")
+      .replace(/Bước\s+\d+/giu, "Bước");
     if (!checkAnswer(checked, allowed).ok) {
       return { answer: UNSURE_TEXT, sources, facts: [], verified: false };
     }

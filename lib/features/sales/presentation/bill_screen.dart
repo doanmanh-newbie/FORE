@@ -26,6 +26,8 @@ import '../application/bill_controller.dart';
 import '../domain/sales_models.dart';
 import '../domain/sales_repository.dart';
 import '../../../core/widgets/lazy_list_view.dart';
+import '../../auth/application/session_controller.dart';
+import '../../auth/domain/auth_models.dart';
 
 part 'bill_menu_tab.dart';
 part 'bill_lines_tab.dart';
@@ -101,8 +103,8 @@ class _BillScreenState extends State<BillScreen> {
     );
     if (method == null || !mounted) return;
     // Gửi kèm số tiền vừa hiện trong bảng thanh toán: bill đổi ở máy khác thì database từ chối.
-    final total = await guarded(
-        context, () => _c.pay(method, expected: bill.payable));
+    final total =
+        await guarded(context, () => _c.pay(method, expected: bill.payable));
     if (total != null && mounted) {
       showNotice(context, 'Đã thu ${formatVnd(total)} · ${method.label}');
       Navigator.of(context).pop();
@@ -150,6 +152,234 @@ class _BillScreenState extends State<BillScreen> {
       showNotice(context, 'Đã hủy bill.');
       Navigator.of(context).pop();
     }
+  }
+
+  Future<void> _moveOrMerge() async {
+    final bill = _c.bill;
+    if (bill == null || !bill.isOpen || bill.type != BillType.dineIn) return;
+    final slots = await guarded(context, widget.repository.tableMap);
+    if (slots == null) return;
+    if (!mounted) return;
+    final target = await showModalBottomSheet<TableSlot>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+        const ListTile(
+            title: Text('Chọn bàn'),
+            subtitle: Text('Bàn trống để chuyển · bàn đang dùng để gộp bill')),
+        for (final slot in slots.where((s) => s.tableId != bill.tableId))
+          ListTile(
+            leading: Icon(slot.isBusy ? Icons.merge_type : Icons.swap_horiz),
+            title: Text(slot.tableName),
+            subtitle: Text(slot.isBusy
+                ? 'Gộp vào bill ${formatBillNo(slot.billNo ?? 0)}'
+                : '${slot.areaName} · Bàn trống'),
+            onTap: () => Navigator.of(ctx).pop(slot),
+          ),
+      ])),
+    );
+    if (target == null || !mounted) return;
+    if (target.isBusy) {
+      final ok = await guarded(context, () => _c.mergeBills(target.billId!));
+      if (ok == true && mounted) {
+        showNotice(context, 'Đã gộp vào bill ${formatBillNo(target.billNo!)}.');
+        Navigator.of(context).pop();
+      }
+    } else {
+      final ok = await guarded(context, () => _c.moveTable(target.tableId));
+      if (ok == true && mounted)
+        showNotice(context, 'Đã chuyển sang ${target.tableName}.');
+    }
+  }
+
+  Future<void> _splitLine(BillLine line) async {
+    final qty = TextEditingController(text: '1');
+    final amount = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Text('Tách ${line.itemName}'),
+              content: TextField(
+                  controller: qty,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: 'Số lượng (tối đa ${line.qty})')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () {
+                      final n = int.tryParse(qty.text);
+                      if (n != null && n > 0 && n <= line.qty)
+                        Navigator.pop(ctx, n);
+                    },
+                    child: const Text('Tách'))
+              ],
+            ));
+    qty.dispose();
+    if (amount == null || !mounted) return;
+    final id =
+        await guarded(context, () => _c.splitToTakeaway({line.id: amount}));
+    if (id != null && mounted)
+      showNotice(context, 'Đã tách $amount món sang đơn mang đi.');
+  }
+
+  Future<void> _chooseSplitLine() async {
+    final lines = _c.bill?.activeLines ?? const <BillLine>[];
+    if (lines.isEmpty) return;
+    final line = await showModalBottomSheet<BillLine>(
+      context: context,
+      builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+        const ListTile(title: Text('Chọn món cần tách')),
+        for (final item in lines)
+          ListTile(
+              title: Text(item.itemName),
+              subtitle: Text('${item.sizeName} · ${item.qty} phần'),
+              onTap: () => Navigator.pop(ctx, item)),
+      ])),
+    );
+    if (line != null && mounted) await _splitLine(line);
+  }
+
+  Future<void> _attachCustomer() async {
+    final phone = TextEditingController();
+    final name = TextEditingController();
+    final values = await showDialog<List<String>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Khách hàng thân thiết'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    decoration:
+                        const InputDecoration(labelText: 'Số điện thoại')),
+                TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                        labelText: 'Tên (không bắt buộc)')),
+              ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () =>
+                        Navigator.pop(ctx, [phone.text, name.text]),
+                    child: const Text('Lưu khách'))
+              ],
+            ));
+    phone.dispose();
+    name.dispose();
+    if (values == null || !mounted) return;
+    final ok =
+        await guarded(context, () => _c.attachCustomer(values[0], values[1]));
+    if (ok == true && mounted)
+      showNotice(context, 'Đã gắn khách hàng vào bill.');
+  }
+
+  Future<void> _redeemPoints() async {
+    final customer = _c.bill?.customer;
+    if (customer == null || customer.points <= 0) return;
+    final ctl = TextEditingController(text: '${customer.points}');
+    final points = await showDialog<int>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Đổi điểm'),
+              content: TextField(
+                  controller: ctl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: 'Số điểm · còn ${customer.points}',
+                      helperText: '100 điểm giảm 10.000đ')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () {
+                      final n = int.tryParse(ctl.text);
+                      if (n != null && n > 0 && n <= customer.points)
+                        Navigator.pop(ctx, n);
+                    },
+                    child: const Text('Áp dụng'))
+              ],
+            ));
+    ctl.dispose();
+    if (points == null || !mounted) return;
+    final ok = await guarded(context, () => _c.redeemPoints(points));
+    if (ok == true && mounted) showNotice(context, 'Đã đổi $points điểm.');
+  }
+
+  Future<void> _applyVoucher() async {
+    final ctl = TextEditingController();
+    final code = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Dùng voucher'),
+              content: TextField(
+                  controller: ctl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Mã voucher')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(ctx, ctl.text),
+                    child: const Text('Áp dụng'))
+              ],
+            ));
+    ctl.dispose();
+    if (code == null || !mounted) return;
+    final ok = await guarded(context, () => _c.applyVoucher(code));
+    if (ok == true && mounted) showNotice(context, 'Đã áp dụng voucher.');
+  }
+
+  Future<void> _issueVoucher() async {
+    final customer = _c.bill?.customer;
+    if (customer == null) return;
+    final code = TextEditingController();
+    final discount = TextEditingController(text: '10000');
+    final values = await showDialog<List<String>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Text('Tạo voucher · ${customer.phone}'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                    controller: code,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(labelText: 'Mã voucher')),
+                TextField(
+                    controller: discount,
+                    keyboardType: TextInputType.number,
+                    decoration:
+                        const InputDecoration(labelText: 'Mức giảm (đ)')),
+                const Text('Voucher có hiệu lực 30 ngày.',
+                    style: TextStyle(fontSize: 12)),
+              ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Hủy')),
+                FilledButton(
+                    onPressed: () =>
+                        Navigator.pop(ctx, [code.text, discount.text]),
+                    child: const Text('Tạo'))
+              ],
+            ));
+    code.dispose();
+    discount.dispose();
+    if (values == null || !mounted) return;
+    final amount = int.tryParse(values[1]);
+    if (amount == null || amount <= 0) return;
+    final ok = await guarded(
+        context, () => _c.issueVoucher(customer.phone, values[0], amount));
+    if (ok == true && mounted)
+      showNotice(context, 'Đã tạo voucher ${values[0].toUpperCase()}.');
   }
 
   Future<bool> _confirmLeave() async {
@@ -233,6 +463,71 @@ class _BillScreenState extends State<BillScreen> {
             onChanged: (i) => setState(() => _tab = i),
           ),
         ),
+        if (bill.isOpen)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: bill.customer == null
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                        onPressed: _attachCustomer,
+                        icon: const Icon(Icons.person_add_alt_1),
+                        label: const Text('Thêm khách bằng số điện thoại')))
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                        Text(
+                            '${bill.customer!.name.isEmpty ? bill.customer!.phone : bill.customer!.name} · ${bill.customer!.points} điểm',
+                            style: AppTextStyles.captionStrong),
+                        Wrap(spacing: 4, children: [
+                          TextButton(
+                              onPressed: _redeemPoints,
+                              child: const Text('Đổi điểm')),
+                          TextButton(
+                              onPressed: _applyVoucher,
+                              child: const Text('Voucher')),
+                          if (context.read<SessionController?>()?.state
+                              case SessionReady(:final profile)
+                              when profile.role == StaffRole.owner)
+                            TextButton(
+                                onPressed: _issueVoucher,
+                                child: const Text('Tạo voucher')),
+                          TextButton(
+                              onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                          title: Text(
+                                              'Lịch sử · ${bill.customer!.phone}'),
+                                          content: SizedBox(
+                                              width: 320,
+                                              height: 360,
+                                              child: bill.customer!.history.isEmpty
+                                                  ? const Text(
+                                                      'Chưa có hóa đơn đã thanh toán.')
+                                                  : ListView(children: [
+                                                      for (final h in bill
+                                                          .customer!.history)
+                                                        ListTile(
+                                                            title: Text(
+                                                                'Bill #${h['bill_no']}'),
+                                                            subtitle: Text(
+                                                                '${h['paid_at']}'),
+                                                            trailing: Text(formatVnd((h[
+                                                                            'total']
+                                                                        as num?)
+                                                                    ?.toInt() ??
+                                                                0)))
+                                                    ])),
+                                          actions: [
+                                            TextButton(
+                                                onPressed: () =>
+                                                    Navigator.pop(ctx),
+                                                child: const Text('Đóng'))
+                                          ])),
+                              child: const Text('Lịch sử')),
+                        ]),
+                      ]),
+          ),
         Expanded(
           child: AnimatedSwitcher(
             duration: Motion.of(context, const Duration(milliseconds: 200)),
@@ -244,6 +539,8 @@ class _BillScreenState extends State<BillScreen> {
                     servingLabel: widget.servingLabel,
                     onVoid: _voidLine,
                     onDiscount: _discount,
+                    onMoveOrMerge: _moveOrMerge,
+                    onSplit: _chooseSplitLine,
                     onGoMenu: () => setState(() => _tab = 0),
                   ),
           ),

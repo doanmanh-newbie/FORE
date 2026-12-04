@@ -208,4 +208,53 @@ class BillController extends ActionNotifier {
         await _refreshBill();
         return total;
       });
+
+  Future<bool> moveTable(String tableId) async =>
+      await runAction<bool>(() async {
+        await _repo.moveTable(billId, tableId);
+        await _refreshBill();
+        return true;
+      }) ??
+      false;
+
+  Future<bool> mergeBills(String targetBillId) async =>
+      await runAction<bool>(() async {
+        await _repo.mergeBills(billId, targetBillId);
+        return true;
+      }) ??
+      false;
+
+  Future<String?> splitToTakeaway(Map<String, int> lines) =>
+      runAction<String>(() => _repo.splitToTakeaway(billId, lines));
+
+  Future<bool> attachCustomer(String phone, String name) async =>
+      await runAction<bool>(() async {
+        await _repo.attachCustomer(billId, phone, name);
+        await _refreshBill();
+        return true;
+      }) ??
+      false;
+
+  Future<bool> redeemPoints(int points) async =>
+      await runAction<bool>(() async {
+        await _repo.redeemPoints(billId, points);
+        await _refreshBill();
+        return true;
+      }) ??
+      false;
+
+  Future<bool> applyVoucher(String code) async =>
+      await runAction<bool>(() async {
+        await _repo.applyVoucher(billId, code);
+        await _refreshBill();
+        return true;
+      }) ??
+      false;
+
+  Future<bool> issueVoucher(String phone, String code, int discount) async =>
+      await runAction<bool>(() async {
+        await _repo.issueVoucher(phone, code, discount);
+        return true;
+      }) ??
+      false;
 }

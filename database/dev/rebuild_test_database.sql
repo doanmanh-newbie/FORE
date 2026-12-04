@@ -13,6 +13,7 @@ grant all on schema public to postgres, service_role;
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
+
 -- >>> SOURCE: database/01_foundation.sql
 -- Fore · 01_foundation.sql
 -- Grouped install module. Apply after the previous numbered module.
@@ -1022,6 +1023,7 @@ grant execute on function
 to authenticated;
 
 
+
 -- >>> SOURCE: database/02_operations_reconciliation.sql
 -- Fore · 02_operations_reconciliation.sql
 -- Grouped install module. Apply after the previous numbered module.
@@ -2009,6 +2011,7 @@ revoke all on function shift_report(uuid) from public, anon;
 grant execute on function shift_report(uuid) to authenticated;
 
 
+
 -- >>> SOURCE: database/03_read_apis.sql
 -- Fore · 03_read_apis.sql
 -- Grouped install module. Apply after the previous numbered module.
@@ -2774,6 +2777,7 @@ end $$;
 revoke all on function paid_bills() from public, anon;
 grant execute on function paid_bills() to authenticated;
 
+
 -- >>> SOURCE: database/04_membership_sessions.sql
 -- Fore · 04_membership_sessions.sql
 -- Grouped install module. Apply after the previous numbered module.
@@ -3433,6 +3437,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 revoke all on function _auth_user_is_staff(uuid), staff_device_is_trusted() from public, anon, authenticated;
+
 
 
 -- >>> SOURCE: database/05_menu_management.sql
@@ -4272,6 +4277,7 @@ grant execute on function
 revoke all on function _menu_event(uuid, uuid, text, text, jsonb), _recipe_at(uuid, timestamptz), _recipe_activate(uuid),
   _menu_apply_due(uuid), _menu_recipe_json(uuid), _menu_copy_item(uuid, uuid, text) from public, anon, authenticated;
 
+
 -- >>> SOURCE: database/06_menu_options.sql
 -- Fore · 06_menu_options.sql · TOPPING và TÙY CHỌN PHA CHẾ của món; sao chép món có đối chiếu nguyên liệu
 -- Áp dụng SAU 05_menu_management.sql. Chạy lại nhiều lần an toàn.
@@ -4719,6 +4725,7 @@ grant execute on function
   menu_item_copy_to_shop(uuid, uuid, text), menu_item_copy(uuid, text)
   to authenticated;
 revoke all on function _menu_topping_json(uuid), _menu_copy_item(uuid, uuid, text, jsonb, boolean, boolean) from public, anon, authenticated;
+
 
 -- >>> SOURCE: database/07_inventory.sql
 -- Fore · 07_inventory.sql
@@ -6306,6 +6313,7 @@ revoke all on function
   _po_json(uuid, boolean), _po_apply(uuid, uuid), _inv_shop_numbers(uuid), inv_seed_trg(), inv_lock_confirmed()
   from public, anon, authenticated;
 
+
 -- >>> SOURCE: database/08_settings.sql
 -- Fore · 08_settings.sql
 -- Tab "Thêm" của chủ quán: vai trò và phân quyền theo quán, nhân sự (mời có vai trò, đổi vai trò, thu hồi),
@@ -6967,6 +6975,7 @@ end $$;
 revoke all on function _new_join_code() from public, anon, authenticated;
 revoke all on function shop_join_code(boolean), join_shop_by_code(text) from public, anon;
 grant execute on function shop_join_code(boolean), join_shop_by_code(text) to authenticated;
+
 
 -- >>> SOURCE: database/09_admin.sql
 -- =====================================================================
@@ -8078,3 +8087,365 @@ begin
   return v_count;
 end $$;
 revoke all on function assistant_queue_all_daily_briefs() from public, anon, authenticated;
+
+
+-- >>> SOURCE: database/10_sales_insights.sql
+-- Fore · 10_sales_insights.sql · Điều chuyển bill và báo cáo bán hàng.
+-- Chạy SAU 09_admin.sql. Các hàm ghi đều kiểm tra nhân viên và quán hiện hành.
+
+-- Chỉ cho phép thay bàn qua RPC có ghi nhật ký.
+create or replace function bills_guard() returns trigger
+language plpgsql as $$
+begin
+  if current_setting('fore.table_move', true) = 'on'
+     and new.table_id is distinct from old.table_id then
+    if old.status <> 'open' or new.status <> 'open' or old.bill_type <> 'dine_in' or new.bill_type <> 'dine_in' then
+      raise exception 'BILL_MOVE_INVALID';
+    end if;
+    return new;
+  end if;
+  if new.id <> old.id or new.bill_no <> old.bill_no or new.shift_id <> old.shift_id
+     or new.table_id is distinct from old.table_id or new.bill_type <> old.bill_type
+     or new.opened_at <> old.opened_at or new.opened_by <> old.opened_by then
+    raise exception 'Không được sửa thông tin gốc của bill' using errcode = '42501';
+  end if;
+  if new.status <> old.status and not (
+       (old.status = 'open' and new.status in ('paid','cancelled')) or
+       (old.status = 'paid' and new.status = 'cancelled')) then
+    raise exception 'Chuyển trạng thái bill không hợp lệ' using errcode = '42501';
+  end if;
+  if old.status = 'cancelled' then raise exception 'Bill đã hủy không được sửa' using errcode = '42501'; end if;
+  return new;
+end $$;
+
+create or replace function bill_move_table(p_bill uuid, p_table uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_shop uuid := app_shop_id(); v_from uuid;
+begin
+  perform _require_staff();
+  select table_id into v_from from bills where id=p_bill and shop_id=v_shop and status='open' and bill_type='dine_in' for update;
+  if not found then raise exception 'BILL_NOT_OPEN'; end if;
+  if not exists(select 1 from dining_tables where id=p_table and shop_id=v_shop and active) then raise exception 'TABLE_NOT_FOUND'; end if;
+  if exists(select 1 from bills where table_id=p_table and status='open' and id<>p_bill) then raise exception 'TABLE_OCCUPIED'; end if;
+  perform set_config('fore.table_move','on',true);
+  update bills set table_id=p_table where id=p_bill;
+  perform set_config('fore.table_move','off',true);
+  perform _audit('move_table','bills',p_bill,jsonb_build_object('from',v_from,'to',p_table));
+exception when unique_violation then
+  perform set_config('fore.table_move','off',true); raise exception 'TABLE_OCCUPIED';
+end $$;
+
+create or replace function bill_merge(p_source uuid, p_target uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_shop uuid := app_shop_id(); v_src bills%rowtype; v_dst bills%rowtype; v_line record;
+begin
+  perform _require_staff();
+  if p_source=p_target then raise exception 'BILL_MERGE_INVALID'; end if;
+  select * into v_src from bills where id=p_source and shop_id=v_shop for update;
+  select * into v_dst from bills where id=p_target and shop_id=v_shop for update;
+  if v_src.id is null or v_dst.id is null or v_src.status<>'open' or v_dst.status<>'open'
+     or v_src.shift_id<>v_dst.shift_id or v_src.bill_type<>'dine_in' or v_dst.bill_type<>'dine_in'
+     or v_src.table_id=v_dst.table_id or v_src.discount>0 or v_dst.discount>0
+     or v_src.customer_id is not null or v_dst.customer_id is not null
+     or v_src.voucher_id is not null or v_dst.voucher_id is not null
+     or v_src.points_redeemed>0 or v_dst.points_redeemed>0 then raise exception 'BILL_MERGE_INVALID'; end if;
+  for v_line in select * from bill_lines where bill_id=p_source and voided_at is null order by created_at,id loop
+    update bill_lines set voided_at=now(), voided_by=app_staff_id(), void_reason='Gộp bill #'||v_dst.bill_no where id=v_line.id;
+    insert into bill_lines(shop_id,bill_id,size_id,qty,unit_price,created_by)
+      values(v_shop,p_target,v_line.size_id,v_line.qty,v_line.unit_price,app_staff_id());
+  end loop;
+  update bills set status='cancelled', cancelled_by=app_staff_id(), cancelled_at=now(), cancel_reason='Gộp vào bill #'||v_dst.bill_no where id=p_source;
+  perform _audit('merge_bill','bills',p_source,jsonb_build_object('target',p_target));
+end $$;
+
+-- Tách món chỉ định sang bill mang đi mới; dòng nguồn được giữ làm lịch sử và thay bằng dòng còn lại.
+create or replace function bill_split_to_takeaway(p_bill uuid, p_lines jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_shop uuid := app_shop_id(); v_src bills%rowtype; v_new uuid; v_line record; v_qty integer; v_shift uuid;
+begin
+  perform _require_staff();
+  select * into v_src from bills where id=p_bill and shop_id=v_shop and status='open' for update;
+  if not found or jsonb_typeof(p_lines)<>'array' or jsonb_array_length(p_lines)=0 then raise exception 'BILL_SPLIT_INVALID'; end if;
+  if v_src.discount>0 or v_src.customer_id is not null or v_src.voucher_id is not null or v_src.points_redeemed>0 then raise exception 'BILL_SPLIT_DISCOUNTED'; end if;
+  v_shift := _open_shift_id();
+  insert into bills(shop_id,shift_id,bill_type,opened_by) values(v_shop,v_shift,'take_away',app_staff_id()) returning id into v_new;
+  for v_line in select l.* from bill_lines l join jsonb_to_recordset(p_lines) x(id uuid,qty integer) on x.id=l.id
+      where l.bill_id=p_bill and l.voided_at is null loop
+    select (j.value->>'qty')::integer into v_qty from jsonb_array_elements(p_lines) as j(value) where j.value->>'id'=v_line.id::text;
+    if v_qty is null or v_qty<1 or v_qty>v_line.qty then raise exception 'BILL_SPLIT_QTY_INVALID'; end if;
+    update bill_lines set voided_at=now(),voided_by=app_staff_id(),void_reason='Tách sang bill mới' where id=v_line.id;
+    if v_qty<v_line.qty then insert into bill_lines(shop_id,bill_id,size_id,qty,unit_price,created_by)
+      values(v_shop,p_bill,v_line.size_id,v_line.qty-v_qty,v_line.unit_price,app_staff_id()); end if;
+    insert into bill_lines(shop_id,bill_id,size_id,qty,unit_price,created_by)
+      values(v_shop,v_new,v_line.size_id,v_qty,v_line.unit_price,app_staff_id());
+  end loop;
+  if not exists(select 1 from bill_lines where bill_id=v_new and voided_at is null) then raise exception 'BILL_SPLIT_INVALID'; end if;
+  perform _audit('split_bill','bills',p_bill,jsonb_build_object('new_bill',v_new));
+  return v_new;
+end $$;
+
+-- Tổng quan sản phẩm và doanh thu theo nhân viên/ca cho quán đang chọn.
+create or replace function owner_sales_insights(p_from timestamptz,p_to timestamptz) returns jsonb
+language plpgsql stable security definer set search_path=public as $$
+declare v_shop uuid:=app_shop_id(); v_items jsonb; v_staff jsonb; v_shifts jsonb; v_shops jsonb;
+begin
+  if not app_is_owner() then raise exception 'OWNER_ONLY'; end if;
+  if p_from is null or p_to<=p_from or p_to-p_from>interval '62 days' then raise exception 'DATE_RANGE_INVALID'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('name',x.name,'qty',x.qty,'revenue',x.revenue) order by x.qty desc,x.name),'[]'::jsonb)
+    into v_items from (select mi.name,sum(l.qty)::bigint qty,sum(l.qty::bigint*l.unit_price)::bigint revenue
+      from bills b join bill_lines l on l.bill_id=b.id and l.voided_at is null
+      join menu_sizes ms on ms.id=l.size_id join menu_items mi on mi.id=ms.item_id
+      where b.shop_id=v_shop and b.status='paid' and b.paid_at>=p_from and b.paid_at<p_to group by mi.name) x;
+  select coalesce(jsonb_agg(jsonb_build_object('staff_id',x.id,'name',x.full_name,'bills',x.n,'revenue',x.revenue) order by x.revenue desc),'[]'::jsonb)
+    into v_staff from (select s.id,s.full_name,count(b.id)::int n,coalesce(sum(b.total_amount),0)::bigint revenue
+      from staff s left join bills b on b.opened_by=s.id and b.shop_id=v_shop and b.status='paid' and b.paid_at>=p_from and b.paid_at<p_to
+      where s.shop_id=v_shop and s.active group by s.id,s.full_name) x;
+  select coalesce(jsonb_agg(jsonb_build_object('shift_id',x.id,'opened_at',x.opened_at,'closed_at',x.closed_at,'staff_name',x.full_name,'bills',x.n,'revenue',x.revenue) order by x.opened_at desc),'[]'::jsonb)
+    into v_shifts from (select sh.id,sh.opened_at,sh.closed_at,st.full_name,count(b.id)::int n,coalesce(sum(b.total_amount),0)::bigint revenue
+      from shifts sh join staff st on st.id=sh.opened_by left join bills b on b.shift_id=sh.id and b.status='paid'
+      where sh.shop_id=v_shop and sh.opened_at>=p_from and sh.opened_at<p_to group by sh.id,sh.opened_at,sh.closed_at,st.full_name) x;
+  select coalesce(jsonb_agg(jsonb_build_object('shop_id',x.id,'name',x.name,'bills',x.n,'revenue',x.revenue) order by x.name),'[]'::jsonb)
+    into v_shops from (select s.id,s.name,count(b.id)::int n,coalesce(sum(b.total_amount),0)::bigint revenue
+      from shops s join staff m on m.shop_id=s.id and m.auth_user_id=auth.uid() and m.active and m.role='owner'
+      left join bills b on b.shop_id=s.id and b.status='paid' and b.paid_at>=p_from and b.paid_at<p_to
+      group by s.id,s.name) x;
+  return jsonb_build_object('items',v_items,'by_staff',v_staff,'by_shift',v_shifts,'by_shop',v_shops);
+end $$;
+
+revoke all on function bill_move_table(uuid,uuid),bill_merge(uuid,uuid),bill_split_to_takeaway(uuid,jsonb),owner_sales_insights(timestamptz,timestamptz) from public,anon;
+grant execute on function bill_move_table(uuid,uuid),bill_merge(uuid,uuid),bill_split_to_takeaway(uuid,jsonb),owner_sales_insights(timestamptz,timestamptz) to authenticated;
+
+
+-- >>> SOURCE: database/11_loyalty.sql
+-- Fore · 11_loyalty.sql · Khách hàng, điểm thưởng và voucher cơ bản.
+-- Chạy SAU 10_sales_insights.sql.
+create table if not exists customers (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null default app_shop_id() references shops(id),
+  phone text not null,
+  full_name text not null default '',
+  created_at timestamptz not null default now(),
+  unique(shop_id,id), unique(shop_id,phone),
+  check(phone ~ '^[0-9]{9,15}$')
+);
+alter table bills add column if not exists customer_id uuid;
+alter table bills add column if not exists points_redeemed integer not null default 0 check(points_redeemed>=0);
+alter table bills add column if not exists voucher_id uuid;
+do $$ begin
+  if not exists(select 1 from pg_constraint where conname='bills_customer_same_shop_fk') then
+    alter table bills add constraint bills_customer_same_shop_fk foreign key(shop_id,customer_id) references customers(shop_id,id);
+  end if;
+end $$;
+create table if not exists customer_point_ledger (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null default app_shop_id() references shops(id),
+  customer_id uuid not null,
+  bill_id uuid,
+  delta integer not null check(delta<>0),
+  reason text not null,
+  at timestamptz not null default now(),
+  foreign key(shop_id,customer_id) references customers(shop_id,id),
+  foreign key(shop_id,bill_id) references bills(shop_id,id)
+);
+create index if not exists customer_points_lookup on customer_point_ledger(shop_id,customer_id,at desc);
+drop trigger if exists no_change_customer_points on customer_point_ledger;
+create trigger no_change_customer_points before update or delete on customer_point_ledger for each row execute function prevent_mutation();
+
+create table if not exists customer_vouchers (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null default app_shop_id() references shops(id),
+  customer_id uuid not null,
+  code text not null,
+  discount integer not null check(discount>0),
+  expires_at timestamptz,
+  used_at timestamptz,
+  reserved_bill_id uuid,
+  created_at timestamptz not null default now(),
+  foreign key(shop_id,customer_id) references customers(shop_id,id),
+  foreign key(shop_id,reserved_bill_id) references bills(shop_id,id),
+  unique(shop_id,code)
+);
+
+create or replace function bills_loyalty_guard() returns trigger
+language plpgsql as $$
+begin
+  if old.status='open' and new.status='open' and
+     ((old.points_redeemed>0 and new.points_redeemed=old.points_redeemed and new.discount is distinct from old.discount)
+      or (old.voucher_id is not null and new.voucher_id=old.voucher_id and new.discount is distinct from old.discount)) then
+    raise exception 'LOYALTY_DISCOUNT_LOCKED';
+  end if;
+  return new;
+end $$;
+drop trigger if exists bills_loyalty_guard_trg on bills;
+create trigger bills_loyalty_guard_trg before update on bills for each row execute function bills_loyalty_guard();
+alter table customers enable row level security;
+alter table customer_point_ledger enable row level security;
+alter table customer_vouchers enable row level security;
+revoke all on customers,customer_point_ledger,customer_vouchers from public,anon,authenticated;
+
+create or replace function customer_lookup(p_phone text) returns jsonb
+language plpgsql stable security definer set search_path=public as $$
+declare v_shop uuid:=app_shop_id(); v_phone text:=regexp_replace(coalesce(p_phone,''),'\D','','g'); v_customer customers%rowtype;
+begin
+  perform _require_staff();
+  if length(v_phone)<9 or length(v_phone)>15 then raise exception 'PHONE_INVALID'; end if;
+  select * into v_customer from customers where shop_id=v_shop and phone=v_phone;
+  if not found then return jsonb_build_object('found',false,'phone',v_phone); end if;
+  return jsonb_build_object('found',true,'id',v_customer.id,'phone',v_customer.phone,'name',v_customer.full_name,
+    'points',coalesce((select sum(delta) from customer_point_ledger where customer_id=v_customer.id),0),
+    'history',coalesce((select jsonb_agg(jsonb_build_object('bill_no',b.bill_no,'paid_at',b.paid_at,'total',b.total_amount) order by b.paid_at desc)
+      from (select * from bills where customer_id=v_customer.id and status='paid' order by paid_at desc limit 10) b),'[]'::jsonb));
+end $$;
+drop trigger if exists audit_customers on customers;
+create trigger audit_customers after insert or update on customers for each row execute function audit_row_change();
+
+-- Nối hồ sơ/điểm/lịch sử vào bill detail sau khi các bảng khách hàng đã tồn tại.
+create or replace function bill_detail(p_bill uuid) returns jsonb
+language plpgsql stable security definer set search_path=public as $$
+declare v_bill record; v_lines jsonb; v_sub bigint; v_payable bigint;
+begin
+  perform _require_staff();
+  select b.id,b.bill_no,b.status,b.bill_type,b.table_id,b.customer_id,b.guests,b.opened_at,b.discount,b.discount_reason,
+         b.total_amount,b.payment_method,b.prep_done_at,t.name table_name,a.name area_name
+    into v_bill from bills b left join dining_tables t on t.id=b.table_id left join areas a on a.id=t.area_id
+   where b.id=p_bill and b.shop_id=app_shop_id();
+  if not found then raise exception 'NOT_FOUND'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id',l.id,'size_id',l.size_id,'item_name',mi.name,'size_name',ms.size_name,
+      'qty',l.qty,'unit_price',l.unit_price,'voided',l.voided_at is not null) order by l.created_at,l.id),'[]'::jsonb),
+      coalesce(sum(l.qty::bigint*l.unit_price) filter(where l.voided_at is null),0)
+    into v_lines,v_sub from bill_lines l join menu_sizes ms on ms.id=l.size_id join menu_items mi on mi.id=ms.item_id where l.bill_id=p_bill;
+  v_payable:=case when v_bill.status='open' then greatest(v_sub-v_bill.discount,0) else coalesce(v_bill.total_amount,0) end;
+  return jsonb_build_object('id',v_bill.id,'bill_no',v_bill.bill_no,'status',v_bill.status,'bill_type',v_bill.bill_type,
+    'table_id',v_bill.table_id,'table_name',v_bill.table_name,'area_name',v_bill.area_name,'guests',v_bill.guests,'opened_at',v_bill.opened_at,
+    'discount',v_bill.discount,'discount_reason',v_bill.discount_reason,'payment_method',v_bill.payment_method,'prep_done',v_bill.prep_done_at is not null,
+    'customer',(select jsonb_build_object('id',c.id,'phone',c.phone,'name',c.full_name,
+      'points',coalesce((select sum(delta) from customer_point_ledger p where p.customer_id=c.id),0),
+      'history',coalesce((select jsonb_agg(jsonb_build_object('bill_no',h.bill_no,'paid_at',h.paid_at,'total',h.total_amount) order by h.paid_at desc)
+        from (select bill_no,paid_at,total_amount from bills where customer_id=c.id and status='paid' order by paid_at desc limit 10) h),'[]'::jsonb))
+       from customers c where c.id=v_bill.customer_id),
+    'lines',v_lines,'subtotal',v_sub,'payable',v_payable);
+end $$;
+
+create or replace function bill_attach_customer(p_bill uuid,p_phone text,p_name text default '') returns jsonb
+language plpgsql security definer set search_path=public as $$
+declare v_shop uuid:=app_shop_id(); v_phone text:=regexp_replace(coalesce(p_phone,''),'\D','','g'); v_id uuid; v_points integer;
+begin
+  perform _require_staff();
+  if length(v_phone)<9 or length(v_phone)>15 then raise exception 'PHONE_INVALID'; end if;
+  if not exists(select 1 from bills where id=p_bill and shop_id=v_shop and status='open' for update) then raise exception 'BILL_NOT_OPEN'; end if;
+  insert into customers(shop_id,phone,full_name) values(v_shop,v_phone,btrim(coalesce(p_name,'')))
+    on conflict(shop_id,phone) do update set full_name=case when excluded.full_name<>'' then excluded.full_name else customers.full_name end returning id into v_id;
+  update bills set customer_id=v_id where id=p_bill;
+  select coalesce(sum(delta),0)::int into v_points from customer_point_ledger where customer_id=v_id;
+  perform _audit('bill_customer','bills',p_bill,jsonb_build_object('customer',v_id));
+  return jsonb_build_object('id',v_id,'phone',v_phone,'points',v_points);
+end $$;
+
+create or replace function bill_remove_customer(p_bill uuid) returns void
+language plpgsql security definer set search_path=public as $$
+begin
+  perform _require_staff();
+  update bills set customer_id=null,points_redeemed=0,voucher_id=null,discount=0,discount_reason=null
+    where id=p_bill and shop_id=app_shop_id() and status='open';
+  if not found then raise exception 'BILL_NOT_OPEN'; end if;
+end $$;
+
+create or replace function bill_redeem_points(p_bill uuid,p_points integer) returns integer
+language plpgsql security definer set search_path=public as $$
+declare v_bill bills%rowtype; v_points integer; v_discount integer;
+begin
+  perform _require_staff();
+  select * into v_bill from bills where id=p_bill and shop_id=app_shop_id() and status='open' for update;
+  if not found or v_bill.customer_id is null then raise exception 'CUSTOMER_REQUIRED'; end if;
+  if p_points is null or p_points<0 then raise exception 'POINTS_INVALID'; end if;
+  perform 1 from customers where id=v_bill.customer_id for update;
+  select coalesce(sum(delta),0)::int into v_points from customer_point_ledger where customer_id=v_bill.customer_id;
+  if p_points>v_points then raise exception 'POINTS_INSUFFICIENT'; end if;
+  if v_bill.discount>0 then raise exception 'DISCOUNT_ALREADY_APPLIED'; end if;
+  v_discount:=p_points*100;
+  if v_discount>coalesce((select sum(qty*unit_price) from bill_lines where bill_id=p_bill and voided_at is null),0) then raise exception 'DISCOUNT_INVALID'; end if;
+  if v_bill.voucher_id is not null then raise exception 'VOUCHER_ALREADY_APPLIED'; end if;
+  update bills set points_redeemed=p_points,discount=v_discount,discount_reason=case when p_points>0 then 'Đổi điểm thành viên' else null end where id=p_bill;
+  return v_discount;
+end $$;
+
+create or replace function customer_voucher_issue(p_phone text,p_code text,p_discount integer,p_expires_at timestamptz default null) returns uuid
+language plpgsql security definer set search_path=public as $$
+declare v_shop uuid:=app_shop_id(); v_customer uuid; v_id uuid; v_phone text:=regexp_replace(coalesce(p_phone,''),'\D','','g'); v_code text:=upper(btrim(coalesce(p_code,'')));
+begin
+  perform _require_owner();
+  if length(v_phone)<9 or length(v_phone)>15 or v_code='' or p_discount is null or p_discount<1 then raise exception 'VOUCHER_INVALID'; end if;
+  insert into customers(shop_id,phone) values(v_shop,v_phone) on conflict(shop_id,phone) do nothing;
+  select id into v_customer from customers where shop_id=v_shop and phone=v_phone;
+  insert into customer_vouchers(shop_id,customer_id,code,discount,expires_at) values(v_shop,v_customer,v_code,p_discount,p_expires_at) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function bill_apply_voucher(p_bill uuid,p_code text) returns integer
+language plpgsql security definer set search_path=public as $$
+declare v_bill bills%rowtype; v_voucher customer_vouchers%rowtype;
+begin
+  perform _require_staff();
+  select * into v_bill from bills where id=p_bill and shop_id=app_shop_id() and status='open' for update;
+  if not found then raise exception 'BILL_NOT_OPEN'; end if;
+  select * into v_voucher from customer_vouchers where shop_id=app_shop_id() and upper(code)=upper(btrim(p_code)) for update;
+  if not found or v_voucher.used_at is not null or (v_voucher.expires_at is not null and v_voucher.expires_at<=now())
+     or (v_voucher.reserved_bill_id is not null and v_voucher.reserved_bill_id<>p_bill)
+     or (v_bill.customer_id is not null and v_bill.customer_id<>v_voucher.customer_id)
+     or v_bill.voucher_id is not null or v_bill.points_redeemed>0 or v_bill.discount>0 then raise exception 'VOUCHER_INVALID'; end if;
+  if v_voucher.discount>coalesce((select sum(qty*unit_price) from bill_lines where bill_id=p_bill and voided_at is null),0) then raise exception 'DISCOUNT_INVALID'; end if;
+  update bills set customer_id=v_voucher.customer_id,voucher_id=v_voucher.id,discount=v_voucher.discount,discount_reason='Voucher '||v_voucher.code where id=p_bill;
+  update customer_vouchers set reserved_bill_id=p_bill where id=v_voucher.id;
+  return v_voucher.discount;
+end $$;
+
+-- Thay thế hàm thanh toán để cộng/trừ điểm trong cùng transaction với bill và xuất kho.
+create or replace function pay_bill(p_bill uuid,p_method text default 'cash',p_expected integer default null) returns integer
+language plpgsql security definer set search_path=public as $$
+declare v_me uuid:=_require_staff(); v_bill bills%rowtype; v_sub integer; v_total integer; v_n integer; v_earned integer;
+begin
+  perform _menu_apply_due();
+  if p_method not in ('cash','transfer') then raise exception 'PAYMENT_METHOD_INVALID'; end if;
+  select * into v_bill from bills where id=p_bill and shop_id=app_shop_id() for update;
+  if not found or v_bill.status<>'open' then raise exception 'BILL_NOT_OPEN'; end if;
+  select coalesce(sum(qty*unit_price),0) into v_sub from bill_lines where bill_id=p_bill and voided_at is null;
+  if v_sub=0 then raise exception 'BILL_EMPTY'; end if;
+  if v_bill.discount>v_sub then raise exception 'DISCOUNT_INVALID'; end if;
+  v_total:=v_sub-v_bill.discount;
+  if p_expected is not null and p_expected<>v_total then raise exception 'BILL_CHANGED'; end if;
+  update bills set status='paid',paid_at=now(),paid_by=v_me,payment_method=p_method,total_amount=v_total where id=p_bill and status='open';
+  get diagnostics v_n=row_count; if v_n=0 then raise exception 'BILL_NOT_OPEN'; end if;
+  insert into stock_ledger(shift_id,ingredient_id,kind,qty_delta,ref_id,created_by)
+    select v_bill.shift_id,r.ingredient_id,'sale',-sum(l.qty*r.qty)::integer,p_bill,v_me from bill_lines l join recipe_lines r on r.size_id=l.size_id
+     where l.bill_id=p_bill and l.voided_at is null group by r.ingredient_id;
+  if v_bill.customer_id is not null then
+    if v_bill.points_redeemed>0 then insert into customer_point_ledger(shop_id,customer_id,bill_id,delta,reason)
+      values(v_bill.shop_id,v_bill.customer_id,p_bill,-v_bill.points_redeemed,'Đổi điểm'); end if;
+    v_earned:=greatest(floor(v_total/10000.0)::integer,0);
+    if v_earned>0 then insert into customer_point_ledger(shop_id,customer_id,bill_id,delta,reason)
+      values(v_bill.shop_id,v_bill.customer_id,p_bill,v_earned,'Tích điểm từ hóa đơn'); end if;
+  end if;
+  if v_bill.voucher_id is not null then update customer_vouchers set used_at=now(),reserved_bill_id=null where id=v_bill.voucher_id and reserved_bill_id=p_bill; end if;
+  perform _audit('pay','bills',p_bill,jsonb_build_object('total',v_total,'method',p_method,'points_earned',coalesce(v_earned,0)));
+  return v_total;
+end $$;
+
+create or replace function customer_cancelled_bill_trg() returns trigger
+language plpgsql security definer set search_path=public as $$
+begin
+  if old.status='open' and new.status='cancelled' and old.voucher_id is not null then
+    update customer_vouchers set reserved_bill_id=null where id=old.voucher_id and reserved_bill_id=old.id;
+  end if;
+  if old.status='paid' and new.status='cancelled' and old.customer_id is not null then
+    insert into customer_point_ledger(shop_id,customer_id,bill_id,delta,reason)
+      select shop_id,customer_id,bill_id,-delta,'Hoàn điểm do hủy hóa đơn' from customer_point_ledger
+       where bill_id=old.id and reason in ('Đổi điểm','Tích điểm từ hóa đơn');
+    update customer_vouchers set used_at=null where id=old.voucher_id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists customer_bill_cancelled on bills;
+create trigger customer_bill_cancelled after update of status on bills for each row execute function customer_cancelled_bill_trg();
+
+revoke all on function customer_lookup(text),bill_attach_customer(uuid,text,text),bill_remove_customer(uuid),bill_redeem_points(uuid,integer),customer_voucher_issue(text,text,integer,timestamptz),bill_apply_voucher(uuid,text),pay_bill(uuid,text,integer) from public,anon;
+grant execute on function customer_lookup(text),bill_attach_customer(uuid,text,text),bill_remove_customer(uuid),bill_redeem_points(uuid,integer),customer_voucher_issue(text,text,integer,timestamptz),bill_apply_voucher(uuid,text),pay_bill(uuid,text,integer) to authenticated;

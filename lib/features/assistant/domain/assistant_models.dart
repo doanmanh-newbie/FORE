@@ -47,6 +47,16 @@ class AssistantFact {
   Map<String, dynamic> toJson() => {'label': label, 'value': value};
 }
 
+/// Một dòng của câu trả lời; [code] khác null khi dòng (thường là một bước hướng dẫn) kết thúc bằng
+/// mã màn dạng `[[doi_soat]]` để app đặt nút "Mở" ngay tại dòng đó.
+class AssistantAnswerLine {
+  const AssistantAnswerLine({required this.text, this.code});
+  final String text;
+  final AssistantSourceCode? code;
+}
+
+final RegExp _stepMarker = RegExp(r'\[\[\s*([a-z_]+)\s*\]\]');
+
 class AssistantReply {
   const AssistantReply({
     required this.answer,
@@ -88,6 +98,44 @@ class AssistantReply {
 
   final String answer;
   final List<AssistantSource> sources;
+
+  /// Câu trả lời không còn mã màn (để sao chép, hiển thị lịch sử).
+  String get plainAnswer => answer
+      .replaceAll(_stepMarker, '')
+      .split('\n')
+      .map((line) => line.trimRight())
+      .join('\n')
+      .trim();
+
+  /// Tách câu trả lời theo dòng; dòng có mã màn hợp lệ mang theo [AssistantAnswerLine.code].
+  List<AssistantAnswerLine> get lines =>
+      [for (final raw in answer.split('\n')) _parseLine(raw)];
+
+  static AssistantAnswerLine _parseLine(String raw) {
+    AssistantSourceCode? code;
+    for (final m in _stepMarker.allMatches(raw)) {
+      code ??= AssistantSourceCode.fromWire(m.group(1));
+    }
+    return AssistantAnswerLine(
+      text: raw.replaceAll(_stepMarker, '').trimRight(),
+      code: code,
+    );
+  }
+
+  /// Mã màn đã có nút "Mở" ngay trong các bước (không lặp lại ở phần Nguồn cuối thẻ).
+  Set<AssistantSourceCode> get inlineCodes => {
+        for (final line in lines)
+          if (line.code != null) line.code!,
+      };
+
+  /// Nguồn của một mã màn (nhãn và target), nếu server trả về.
+  AssistantSource? sourceFor(AssistantSourceCode code) {
+    for (final s in sources) {
+      if (s.code == code) return s;
+    }
+    return null;
+  }
+
   final List<AssistantFact> facts;
   final bool verified;
 
@@ -231,8 +279,7 @@ class AssistantFailure implements Exception {
   final String message;
 
   static const messages = <String, String>{
-    'VIP_REQUIRED':
-        'Hỏi Fore là tính năng VIP. Nạp VIP 50.000đ để sử dụng.',
+    'VIP_REQUIRED': 'Hỏi Fore là tính năng VIP. Nạp VIP 50.000đ để sử dụng.',
     'EMAIL_REQUIRED':
         'Tài khoản đăng nhập bằng số điện thoại chưa có email để dùng VIP.',
     'FORBIDDEN': 'Chỉ quản trị viên mới duyệt được yêu cầu VIP.',

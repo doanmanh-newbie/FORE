@@ -270,3 +270,39 @@ test("so_sanh_ky và canh_bao_bien_lai trả số liệu đã tính → verified
   });
   assert.equal(r.verified, true);
 });
+
+test("câu hỏi thiết kế Fore: được nêu số trong tài liệu sản phẩm; đã tra công cụ thì không", async () => {
+  const ask: LlmMessage[] = [{ role: "user", text: "Ngưỡng cảnh báo lấy từ đâu?" }];
+  const text = "Nguyên liệu quan trọng vàng từ 3%, đỏ từ 5%; ngày kinh doanh bắt đầu 06:00.";
+  let s = scripted([final(text)]);
+  let r = await answerQuestion({ messages: ask, rpc: wasteRpc, llm: s.llm, now: NOW });
+  assert.equal(r.verified, true);
+
+  s = scripted([call("c1", "hao_hut"), final("Quán có 3 lần hao hụt, ngưỡng đỏ 15%.")]);
+  r = await answerQuestion({ messages: ask, rpc: wasteRpc, llm: s.llm, now: NOW });
+  assert.equal(r.verified, false);
+});
+
+test("SYSTEM_PROMPT cho phép trả lời câu hỏi định vị và có phần suy luận", () => {
+  for (const s of ["KiotViet", "Cách suy luận", "min_abs_qty", "Đếm mù", "51_concurrency"]) {
+    assert.ok(SYSTEM_PROMPT.includes(s), `thiếu: ${s}`);
+  }
+});
+
+test("SYSTEM_PROMPT bắt câu hỏi thiết kế trả lời chi tiết có Vì sao/Cơ chế/Ví dụ", () => {
+  for (const s of ["Vì sao:", "Cơ chế:", "Ví dụ:", "Đánh đổi và giới hạn:", "180–350 từ"]) {
+    assert.ok(SYSTEM_PROMPT.includes(s), `thiếu: ${s}`);
+  }
+});
+
+test("hướng dẫn từng bước: giữ mã màn hợp lệ trong answer, thêm vào sources, bỏ mã lạ; số bước không bị chặn", async () => {
+  const ask: LlmMessage[] = [{ role: "user", text: "cách sử dụng đối soát" }];
+  const text = "Bước 1: Mở tab Đối soát. [[doi_soat]]\nBước 2: Xem kho. [[kho]]\nBước 3: Bấm nút lạ. [[man_la]]";
+  const s = scripted([final(text)]);
+  const r = await answerQuestion({ messages: ask, rpc: wasteRpc, llm: s.llm, now: NOW });
+  assert.equal(r.verified, true);
+  assert.ok(r.answer.includes("[[doi_soat]]") && r.answer.includes("[[kho]]"));
+  assert.ok(!r.answer.includes("man_la"));
+  const codes = r.sources.map((x) => x.code);
+  assert.ok(codes.includes("doi_soat") && codes.includes("kho"));
+});

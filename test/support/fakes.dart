@@ -263,6 +263,43 @@ class FakeSalesRepository with FakeBase implements SalesRepository {
     ];
   }
 
+  @override
+  Future<void> moveTable(String billId, String tableId) async {
+    await enter('moveTable', '$billId:$tableId');
+  }
+
+  @override
+  Future<void> mergeBills(String sourceBillId, String targetBillId) async {
+    await enter('mergeBills', '$sourceBillId:$targetBillId');
+  }
+
+  @override
+  Future<String> splitToTakeaway(
+      String billId, Map<String, int> lineQuantities) async {
+    await enter('splitToTakeaway', '$billId:$lineQuantities');
+    return 'b${_billSeq++}';
+  }
+
+  @override
+  Future<void> attachCustomer(String billId, String phone, String name) async {
+    await enter('attachCustomer', '$billId:$phone:$name');
+  }
+
+  @override
+  Future<void> redeemPoints(String billId, int points) async {
+    await enter('redeemPoints', '$billId:$points');
+  }
+
+  @override
+  Future<void> applyVoucher(String billId, String code) async {
+    await enter('applyVoucher', '$billId:$code');
+  }
+
+  @override
+  Future<void> issueVoucher(String phone, String code, int discount) async {
+    await enter('issueVoucher', '$phone:$code:$discount');
+  }
+
   List<PaidBill> paid = [];
   String cancelResult = 'OK';
 
@@ -273,9 +310,14 @@ class FakeSalesRepository with FakeBase implements SalesRepository {
   }
 
   @override
-  Future<String> cancelPaidBill(String id, String ownerPin, String reason) async {
+  Future<String> cancelPaidBill(
+      String id, String ownerPin, String reason) async {
     await enter('cancelPaidBill', '$id:$ownerPin:$reason');
-    if (cancelResult == 'OK') paid = [for (final b in paid) if (b.billId != id) b];
+    if (cancelResult == 'OK')
+      paid = [
+        for (final b in paid)
+          if (b.billId != id) b
+      ];
     return cancelResult;
   }
 }

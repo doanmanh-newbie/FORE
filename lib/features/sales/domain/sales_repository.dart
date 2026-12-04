@@ -32,6 +32,21 @@ abstract interface class SalesRepository {
 
   Future<void> markPrepDone(String billId);
 
+  Future<void> moveTable(String billId, String tableId);
+
+  Future<void> mergeBills(String sourceBillId, String targetBillId);
+
+  Future<String> splitToTakeaway(
+      String billId, Map<String, int> lineQuantities);
+
+  Future<void> attachCustomer(String billId, String phone, String name);
+
+  Future<void> redeemPoints(String billId, int points);
+
+  Future<void> applyVoucher(String billId, String code);
+
+  Future<void> issueVoucher(String phone, String code, int discount);
+
   Future<List<PaidBill>> paidBills();
 
   /// Hủy bill đã thu, cần PIN chủ. Trả 'OK', 'WRONG_PIN' hoặc 'PIN_LOCKED'.

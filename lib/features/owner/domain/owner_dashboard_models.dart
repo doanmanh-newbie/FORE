@@ -13,6 +13,7 @@ class OwnerDashboardData {
     required this.menu,
     required this.expectedStock,
     required this.lowStock,
+    this.salesInsights = const {},
     required this.missingRecipeCount,
     required this.notifications,
     required this.updatedAt,
@@ -28,6 +29,7 @@ class OwnerDashboardData {
   final Map<String, dynamic>? openShift;
   final int cashSales;
   final int transferSales;
+
   /// Doanh thu hôm qua TÍNH ĐẾN CÙNG GIỜ (database tính), để so sánh công bằng với hôm nay.
   final int yesterdaySales;
   final int billCount;
@@ -36,6 +38,7 @@ class OwnerDashboardData {
   final List<Map<String, dynamic>> menu;
   final List<Map<String, dynamic>> expectedStock;
   final List<Map<String, dynamic>> lowStock;
+  final Map<String, dynamic> salesInsights;
   final int missingRecipeCount;
   final List<OwnerNotification> notifications;
   final DateTime updatedAt;

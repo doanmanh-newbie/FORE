@@ -163,8 +163,9 @@ class _AskForeViewState extends State<_AskForeView> {
               key: const ValueKey('ask-fore-new-chat'),
               tooltip: 'Đoạn chat mới',
               icon: const Icon(Icons.add_comment_outlined),
-              onPressed:
-                  turns.isEmpty || controller.sending ? null : controller.startNewChat,
+              onPressed: turns.isEmpty || controller.sending
+                  ? null
+                  : controller.startNewChat,
             ),
           ],
         ],
@@ -401,8 +402,8 @@ class _ConversationListSheet extends StatelessWidget {
                                       size: 20),
                                   onPressed: controller.sending
                                       ? null
-                                      : () =>
-                                          controller.deleteConversation(conv.id),
+                                      : () => controller
+                                          .deleteConversation(conv.id),
                                 ),
                                 onTap: () {
                                   controller.openConversation(conv.id);
@@ -473,8 +474,8 @@ class _VipLockViewState extends State<_VipLockView> {
               const SizedBox(height: 8),
               Text('Nạp VIP 50.000đ để sử dụng',
                   textAlign: TextAlign.center,
-                  style:
-                      AppTextStyles.bodyStrong.copyWith(color: AppColors.brand)),
+                  style: AppTextStyles.bodyStrong
+                      .copyWith(color: AppColors.brand)),
               const SizedBox(height: 12),
               if (!c.hasEmail)
                 Text(
@@ -687,8 +688,8 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
             children: [
               Row(children: [
                 Expanded(
-                  child: Text('Duyệt yêu cầu VIP',
-                      style: AppTextStyles.cardTitle),
+                  child:
+                      Text('Duyệt yêu cầu VIP', style: AppTextStyles.cardTitle),
                 ),
                 IconButton(
                   tooltip: 'Làm mới',
@@ -764,7 +765,8 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
                             if (mounted) setState(() => _busy = false);
                           }
                         },
-                  icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                  icon:
+                      const Icon(Icons.notifications_active_outlined, size: 18),
                   label: const Text('Gửi bản tin cuối ngày (Push)'),
                 ),
               ),
@@ -807,7 +809,8 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(r.email, style: AppTextStyles.bodyStrong),
+                                  Text(r.email,
+                                      style: AppTextStyles.bodyStrong),
                                   if (r.requesterName.isNotEmpty ||
                                       r.shopName.isNotEmpty)
                                     Text(
@@ -829,12 +832,13 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
                                       VipRequestStatus.none => '',
                                     },
                                     style: AppTextStyles.captionStrong.copyWith(
-                                      color: r.status == VipRequestStatus.pending
-                                          ? AppColors.statusAttention
-                                          : r.status ==
-                                                  VipRequestStatus.approved
-                                              ? AppColors.brand
-                                              : AppColors.textMuted,
+                                      color:
+                                          r.status == VipRequestStatus.pending
+                                              ? AppColors.statusAttention
+                                              : r.status ==
+                                                      VipRequestStatus.approved
+                                                  ? AppColors.brand
+                                                  : AppColors.textMuted,
                                     ),
                                   ),
                                 ],
@@ -911,7 +915,7 @@ class _ReplyCard extends StatelessWidget {
   final AssistantReply reply;
 
   Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: reply.answer));
+    await Clipboard.setData(ClipboardData(text: reply.plainAnswer));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -933,8 +937,7 @@ class _ReplyCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppSizes.radiusTile),
           border: Border.all(color: AppColors.cardBorder),
         ),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (!reply.verified) ...[
               Icon(Icons.warning_amber_rounded,
@@ -943,9 +946,7 @@ class _ReplyCard extends StatelessWidget {
                   semanticLabel: 'Chưa kiểm được con số'),
               const SizedBox(width: 8),
             ],
-            Expanded(
-              child: SelectableText(reply.answer, style: AppTextStyles.body),
-            ),
+            Expanded(child: _AnswerBody(reply: reply)),
             IconButton(
               key: const ValueKey('ask-fore-copy'),
               tooltip: 'Sao chép',
@@ -962,7 +963,8 @@ class _ReplyCard extends StatelessWidget {
               for (final fact in reply.facts) _FactChip(fact: fact),
             ]),
           ],
-          for (final source in reply.sources) ...[
+          for (final source in reply.sources
+              .where((s) => !reply.inlineCodes.contains(s.code))) ...[
             const SizedBox(height: 6),
             Row(children: [
               Expanded(
@@ -981,6 +983,60 @@ class _ReplyCard extends StatelessWidget {
           ],
         ]),
       );
+}
+
+/// Nội dung câu trả lời: dòng thường hiện như văn bản; dòng có mã màn (một bước hướng dẫn)
+/// có nút "Mở" ngay bên phải để chủ quán làm theo bước đó luôn.
+class _AnswerBody extends StatelessWidget {
+  const _AnswerBody({required this.reply});
+  final AssistantReply reply;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = reply.lines;
+    if (reply.inlineCodes.isEmpty) {
+      return SelectableText(reply.plainAnswer, style: AppTextStyles.body);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in lines)
+          if (line.code == null)
+            if (line.text.trim().isEmpty)
+              const SizedBox(height: 6)
+            else
+              SelectableText(line.text, style: AppTextStyles.body)
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: SelectableText(line.text, style: AppTextStyles.body),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: ValueKey('ask-fore-step-open-${line.code!.wire}'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => openAssistantDestination(
+                      context,
+                      line.code!,
+                      target: reply.sourceFor(line.code!)?.target,
+                    ),
+                    child: Text(
+                      'Mở ${reply.sourceFor(line.code!)?.label ?? ''}'.trim(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
 }
 
 class _FactChip extends StatelessWidget {

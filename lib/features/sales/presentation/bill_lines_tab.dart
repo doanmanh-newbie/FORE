@@ -7,6 +7,8 @@ class _LinesTab extends StatelessWidget {
     required this.servingLabel,
     required this.onVoid,
     required this.onDiscount,
+    required this.onMoveOrMerge,
+    required this.onSplit,
     required this.onGoMenu,
   });
 
@@ -14,6 +16,8 @@ class _LinesTab extends StatelessWidget {
   final String servingLabel;
   final void Function(BillLine) onVoid;
   final VoidCallback onDiscount;
+  final VoidCallback onMoveOrMerge;
+  final VoidCallback onSplit;
   final VoidCallback onGoMenu;
 
   @override
@@ -47,6 +51,22 @@ class _LinesTab extends StatelessWidget {
             ],
           ),
         ),
+        if (bill.isOpen && bill.type == BillType.dineIn) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: OutlinedButton.icon(
+                    onPressed: onMoveOrMerge,
+                    icon: const Icon(Icons.swap_horiz),
+                    label: const Text('Chuyển / gộp bàn'))),
+            const SizedBox(width: 8),
+            Expanded(
+                child: OutlinedButton.icon(
+                    onPressed: bill.activeLines.isEmpty ? null : onSplit,
+                    icon: const Icon(Icons.call_split),
+                    label: const Text('Tách món'))),
+          ]),
+        ],
         const SizedBox(height: 14),
         ForeCard(
           radius: 20,

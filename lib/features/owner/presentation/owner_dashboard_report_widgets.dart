@@ -71,6 +71,10 @@ class _RevenueCard extends StatelessWidget {
               style: AppTextStyles.caption)
         else
           _SalesTrendBars(points: data.recentSales),
+        const SizedBox(height: 14),
+        _SalesInsights(
+            data: data.salesInsights,
+            unavailable: data.unavailable.contains('insights')),
         const SizedBox(height: 6),
         Text(changeLabel,
             style: AppTextStyles.caption.copyWith(
@@ -83,6 +87,69 @@ class _RevenueCard extends StatelessWidget {
             )),
       ]),
     );
+  }
+}
+
+class _SalesInsights extends StatelessWidget {
+  const _SalesInsights({required this.data, required this.unavailable});
+  final Map<String, dynamic> data;
+  final bool unavailable;
+
+  @override
+  Widget build(BuildContext context) {
+    if (unavailable)
+      return Text('Chưa tải được báo cáo món và nhân viên.',
+          style: AppTextStyles.caption);
+    List<Map<String, dynamic>> rows(String key) =>
+        (data[key] as List? ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+    final items = rows('items');
+    final staff = rows('by_staff');
+    final shifts = rows('by_shift');
+    final shops = rows('by_shop');
+    Widget line(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(child: Text(label, style: AppTextStyles.caption)),
+            Text(value, style: AppTextStyles.captionStrong)
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Món bán chạy và ít bán hôm nay',
+          style: AppTextStyles.captionStrong),
+      if (items.isEmpty)
+        Text('Chưa có món đã thanh toán.', style: AppTextStyles.caption)
+      else ...[
+        line('Bán chạy · ${items.first['name']}', '${items.first['qty']} phần'),
+        line('Ít bán · ${items.last['name']}', '${items.last['qty']} phần'),
+      ],
+      const SizedBox(height: 8),
+      Text('Doanh thu theo nhân viên', style: AppTextStyles.captionStrong),
+      if (staff.isEmpty)
+        Text('Chưa có giao dịch.', style: AppTextStyles.caption)
+      else
+        for (final row in staff.take(3))
+          line('${row['name']} · ${row['bills']} bill',
+              formatVnd((row['revenue'] as num?)?.toInt() ?? 0)),
+      const SizedBox(height: 8),
+      Text('Doanh thu theo ca', style: AppTextStyles.captionStrong),
+      if (shifts.isEmpty)
+        Text('Chưa có ca trong khoảng này.', style: AppTextStyles.caption)
+      else
+        for (final row in shifts.take(3))
+          line(
+              '${row['staff_name']} · ${formatClock(DateTime.parse(row['opened_at'] as String).toLocal())}',
+              formatVnd((row['revenue'] as num?)?.toInt() ?? 0)),
+      if (shops.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text('Doanh thu theo chi nhánh', style: AppTextStyles.captionStrong),
+        for (final row in shops)
+          line('${row['name']} · ${row['bills']} bill',
+              formatVnd((row['revenue'] as num?)?.toInt() ?? 0)),
+      ],
+    ]);
   }
 }
 
@@ -232,10 +299,10 @@ class _ShiftCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _InfoCard(
-        icon: shift == null
-            ? Icons.schedule_outlined
-            : Icons.storefront_outlined,
-        iconColor: shift == null ? AppColors.textSecondary : AppColors.statusHealthy,
+        icon:
+            shift == null ? Icons.schedule_outlined : Icons.storefront_outlined,
+        iconColor:
+            shift == null ? AppColors.textSecondary : AppColors.statusHealthy,
         title: shift == null ? 'Chưa có ca đang mở' : 'Ca đang mở',
         body: shift == null
             ? 'Mở màn hình vận hành để bắt đầu ca.'
@@ -285,13 +352,15 @@ class _FeaturedReportCard extends StatelessWidget {
           children: [
             Text(
               reconcileShiftTime(report.openedAt, report.closedAt),
-              style: AppTextStyles.caption.copyWith(color: AppColors.onDarkMuted),
+              style:
+                  AppTextStyles.caption.copyWith(color: AppColors.onDarkMuted),
             ),
             const SizedBox(height: 8),
             // Chưa có số ước tính thì không in một tiêu đề lớn "Chưa ước tính": nói thẳng vấn đề.
             if (report.totalImpact > 0) ...[
               Text('Ảnh hưởng ước tính',
-                  style: AppTextStyles.caption.copyWith(color: AppColors.onDarkMuted)),
+                  style: AppTextStyles.caption
+                      .copyWith(color: AppColors.onDarkMuted)),
               Text(
                 reconcileImpactText(report),
                 style: AppTextStyles.headline.copyWith(color: AppColors.white),
@@ -308,7 +377,8 @@ class _FeaturedReportCard extends StatelessWidget {
               ),
               Text(
                 'Lý thuyết ${reconcileQty(top.theoretical, top.unit)} · Thực dùng ${reconcileQty(top.actualUsed, top.unit)}',
-                style: AppTextStyles.caption.copyWith(color: AppColors.onDarkMuted),
+                style: AppTextStyles.caption
+                    .copyWith(color: AppColors.onDarkMuted),
               ),
             ],
             if (cashLine != null) ...[

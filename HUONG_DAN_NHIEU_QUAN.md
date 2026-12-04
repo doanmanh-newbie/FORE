@@ -3,9 +3,10 @@
 ## 1. Database (Supabase → SQL Editor)
 Bản cũ chỉ có 1 quán nên **phải dựng lại** (dữ liệu nghiệp vụ sẽ mất; tài khoản Supabase Auth vẫn còn):
 1. Nếu cần reset, chạy `database/dev/reset_schema.sql` chỉ sau khi đã sao lưu hoặc chấp nhận xóa dữ liệu.
-2. Chạy lần lượt đúng tám module: `01_foundation.sql` → `02_operations_reconciliation.sql` → `03_read_apis.sql` → `04_membership_sessions.sql` → `05_menu_management.sql` → `06_menu_options.sql` → `07_inventory.sql` (kho: nhà cung cấp, lô hàng, phiếu nhập, kiểm kê duyệt, hao hụt) → `08_settings.sql` (vai trò và quyền, nhân sự, hồ sơ quán, khu vực và bàn, nhật ký, hỗ trợ).
+2. Khi dựng mới, chạy lần lượt các module `01_foundation.sql` → `02_operations_reconciliation.sql` → `03_read_apis.sql` → `04_membership_sessions.sql` → `05_menu_management.sql` → `06_menu_options.sql` → `07_inventory.sql` → `08_settings.sql` → `09_admin.sql` → `10_sales_insights.sql` → `11_loyalty.sql`.
+   Nếu quán đã chạy `01`–`09`, chỉ cần áp dụng `10_sales_insights.sql` rồi `11_loyalty.sql` để nhận các chức năng bán hàng và khách hàng mới.
 
-Tám module trên là nguồn SQL triển khai duy nhất. Không chạy các file vá cũ. `database/dev/` và `database/tests/` chứa script phát triển/kiểm tra; `database/dev/rebuild_test_database.sql` chỉ dành cho database TEST và được tạo bởi `tool/build_install.sh`.
+Các module đánh số trên là nguồn SQL triển khai duy nhất. Không chạy các file vá cũ. `database/dev/` và `database/tests/` chứa script phát triển/kiểm tra; `database/dev/rebuild_test_database.sql` chỉ dành cho database TEST và được tạo bởi `tool/build_install.sh`.
 
 Sau đó **không còn** hàm `claim_first_owner` / `link_staff_account`. Chủ quán tự tạo quán trong app; nhân viên được mời bằng số điện thoại.
 

@@ -212,6 +212,7 @@ class BillView {
     required this.status,
     required this.type,
     required this.tableName,
+    this.tableId,
     required this.areaName,
     required this.guests,
     required this.openedAt,
@@ -222,6 +223,7 @@ class BillView {
     required this.lines,
     required this.subtotal,
     required this.payable,
+    this.customer,
   });
 
   factory BillView.fromJson(Map<String, dynamic> json) => BillView(
@@ -230,6 +232,7 @@ class BillView {
         status: BillStatus.parse(json.str('status')),
         type: BillType.parse(json.str('bill_type')),
         tableName: json.strOrNull('table_name'),
+        tableId: json.strOrNull('table_id'),
         areaName: json.strOrNull('area_name'),
         guests: json.intOrNull('guests'),
         openedAt: json.time('opened_at'),
@@ -242,6 +245,10 @@ class BillView {
         ],
         subtotal: json.integer('subtotal'),
         payable: json.integer('payable'),
+        customer: json['customer'] is Map
+            ? CustomerSummary.fromMap(
+                Map<String, dynamic>.from(json['customer'] as Map))
+            : null,
       );
 
   final String id;
@@ -249,6 +256,7 @@ class BillView {
   final BillStatus status;
   final BillType type;
   final String? tableName;
+  final String? tableId;
   final String? areaName;
   final int? guests;
   final DateTime openedAt;
@@ -259,6 +267,7 @@ class BillView {
   final List<BillLine> lines;
   final int subtotal;
   final int payable;
+  final CustomerSummary? customer;
 
   bool get isOpen => status == BillStatus.open;
   List<BillLine> get activeLines => [
@@ -270,6 +279,29 @@ class BillView {
   String get title => type == BillType.takeAway
       ? 'Mang đi ${formatBillNo(billNo)}'
       : (tableName ?? 'Bill ${formatBillNo(billNo)}');
+}
+
+class CustomerSummary {
+  const CustomerSummary(
+      {required this.id,
+      required this.phone,
+      required this.name,
+      required this.points,
+      this.history = const []});
+  factory CustomerSummary.fromMap(Map<String, dynamic> row) => CustomerSummary(
+      id: '${row['id']}',
+      phone: '${row['phone']}',
+      name: '${row['name'] ?? ''}',
+      points: (row['points'] as num?)?.toInt() ?? 0,
+      history: (row['history'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList());
+  final String id;
+  final String phone;
+  final String name;
+  final int points;
+  final List<Map<String, dynamic>> history;
 }
 
 /// Bill đã thu trong ca đang mở (để hủy khi thu nhầm, cần PIN chủ).

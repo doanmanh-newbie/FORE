@@ -86,7 +86,7 @@ export class GeminiProvider implements LlmProvider {
       systemInstruction: { parts: [{ text: system }] },
       contents: [...contents, { role: "model", parts: [{ text }] }, {
         role: "user",
-        parts: [{ text: "Trả lại đúng câu trả lời trên dưới dạng JSON theo schema." }],
+        parts: [{ text: "Trả lại đúng câu trả lời trên dưới dạng JSON theo schema. Đưa NGUYÊN VĂN toàn bộ nội dung đã viết vào trường answer (giữ mọi dòng, gạch đầu dòng và xuống dòng), không rút gọn, không tóm tắt." }],
       }],
       generationConfig: {
         temperature: 0,

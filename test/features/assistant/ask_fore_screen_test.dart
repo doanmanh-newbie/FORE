@@ -97,6 +97,33 @@ void main() {
     expect(tabs.target, 'shift-42');
   });
 
+  testWidgets('hướng dẫn từng bước → nút Mở ngay tại bước, không lặp ở cuối',
+      (tester) async {
+    repo.reply = const AssistantReply(
+      answer: 'Cách dùng đối soát:\n'
+          'Bước 1: Mở tab Đối soát, chọn Cần chú ý. [[doi_soat]]\n'
+          'Bước 2: Hỏi lại ca trực.',
+      sources: [
+        AssistantSource(
+          code: AssistantSourceCode.doiSoat,
+          label: 'Đối soát',
+          target: 'shift-42',
+        ),
+      ],
+      facts: [],
+      verified: true,
+    );
+    await pumpScreen(tester);
+    await tester.tap(find.text('Ca nào cần xử lý?'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('[['), findsNothing);
+    expect(find.text('Nguồn: Đối soát'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('ask-fore-step-open-doi_soat')));
+    await tester.pumpAndSettle();
+    expect(tabs.pending, 1);
+    expect(tabs.target, 'shift-42');
+  });
+
   testWidgets('lỗi AI_BUSY → câu tiếng Việt', (tester) async {
     repo.failure = AssistantFailure.fromCode('AI_BUSY');
     await pumpScreen(tester);
@@ -112,8 +139,8 @@ void main() {
     await tester.enterText(find.byType(TextField), 'hôm nay bán bao nhiêu?');
     await tester.tap(find.byKey(const ValueKey('ask-fore-send')));
     await tester.pump();
-    final button = tester
-        .widget<IconButton>(find.byKey(const ValueKey('ask-fore-send')));
+    final button =
+        tester.widget<IconButton>(find.byKey(const ValueKey('ask-fore-send')));
     expect(button.onPressed, isNull);
     gate.complete();
     await tester.pumpAndSettle();

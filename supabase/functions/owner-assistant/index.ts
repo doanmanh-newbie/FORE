@@ -44,7 +44,9 @@ const json = (status: number, body: unknown) =>
 
 const fail = (status: number, error: string) => json(status, { error });
 
-/** Body hợp lệ: messages 1..50, role user|assistant, text 1..1000 ký tự, tin cuối là user. */
+const MAX_ASSISTANT_CHARS = 3000;
+
+/** Body hợp lệ: messages 1..50, role user|assistant, câu hỏi 1..1000 ký tự (câu trả lời cũ cắt còn 3000), tin cuối là user. */
 function parseMessages(body: unknown): LlmMessage[] | null {
   const raw = (body as { messages?: unknown } | null)?.messages;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > 50) return null;
@@ -53,8 +55,12 @@ function parseMessages(body: unknown): LlmMessage[] | null {
     const role = (m as { role?: unknown })?.role;
     const text = (m as { text?: unknown })?.text;
     if ((role !== "user" && role !== "assistant") || typeof text !== "string") return null;
-    const t = text.trim();
-    if (t.length < 1 || t.length > 1000) return null;
+    let t = text.trim();
+    if (t.length < 1) return null;
+    // Câu hỏi của người dùng tối đa 1000 ký tự; câu trả lời cũ của trợ lý (hướng dẫn chi tiết) có thể dài
+    // hơn nên chỉ cắt bớt để giữ ngữ cảnh, không từ chối cả lượt hỏi.
+    if (role === "user" && t.length > 1000) return null;
+    if (role === "assistant" && t.length > MAX_ASSISTANT_CHARS) t = t.slice(0, MAX_ASSISTANT_CHARS);
     out.push({ role, text: t });
   }
   return out[out.length - 1].role === "user" ? out : null;

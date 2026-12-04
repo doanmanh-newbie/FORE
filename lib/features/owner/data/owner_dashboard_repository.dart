@@ -142,6 +142,14 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
         }),
         <dynamic>[],
       ),
+      optional<dynamic>(
+        'insights',
+        _client.rpc('owner_sales_insights', params: {
+          'p_from': businessStart.toUtc().toIso8601String(),
+          'p_to': businessEnd.toUtc().toIso8601String(),
+        }),
+        <String, dynamic>{},
+      ),
     ]);
     final menu = (secondary[0] as List<dynamic>)
         .map((row) => Map<String, dynamic>.from(row as Map))
@@ -160,8 +168,8 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
         .map((row) => OwnerNotification.fromMap(Map<String, dynamic>.from(row)))
         .toList()
       // Gộp từ nhiều nguồn (lời mời, vào quán bằng mã, ca lệch): mới nhất lên đầu.
-      ..sort((a, b) => (b.occurredAt ?? DateTime(0))
-          .compareTo(a.occurredAt ?? DateTime(0)));
+      ..sort((a, b) =>
+          (b.occurredAt ?? DateTime(0)).compareTo(a.occurredAt ?? DateTime(0)));
 
     return OwnerDashboardData(
       shifts: shifts,
@@ -181,6 +189,9 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
           .whereType<Map>()
           .map((row) => Map<String, dynamic>.from(row))
           .toList(growable: false),
+      salesInsights: secondary[3] is Map
+          ? Map<String, dynamic>.from(secondary[3] as Map)
+          : const {},
       notifications: notifications,
       missingRecipeCount:
           (dashboard['missing_recipe_count'] as num?)?.toInt() ?? 0,
@@ -234,7 +245,8 @@ class OwnerDashboardRepository implements OwnerDashboardDataSource {
 
   @override
   Future<Map<String, dynamic>> loadShiftReport(String shiftId) async {
-    final result = await _client.rpc('shift_report', params: {'p_shift': shiftId});
+    final result =
+        await _client.rpc('shift_report', params: {'p_shift': shiftId});
     if (result is! Map) {
       throw const FormatException('shift_report trả sai định dạng');
     }

@@ -30,7 +30,8 @@ class AssistantHistoryStore {
     if (_memory != null) {
       _memory[storageKey] = value;
     } else {
-      await (await SharedPreferences.getInstance()).setString(storageKey, value);
+      await (await SharedPreferences.getInstance())
+          .setString(storageKey, value);
     }
   }
 

@@ -150,7 +150,7 @@ Test thay repository thật bằng repository giả (fake), nên không cần m�
 
 ### 5.1. Các module schema
 
-Chín file đánh số là **nguồn duy nhất** của schema. Sửa nghiệp vụ là sửa ở đây.
+Các file đánh số là **nguồn duy nhất** của schema. Sửa nghiệp vụ là sửa ở đây.
 
 | File | Nội dung |
 |---|---|
@@ -163,6 +163,8 @@ Chín file đánh số là **nguồn duy nhất** của schema. Sửa nghiệp v
 | `07_inventory.sql` | Kho: nguyên liệu, nhà cung cấp, nhập hàng, kiểm kho, hao hụt, quỹ |
 | `08_settings.sql` | Cài đặt quán, vai trò, phân quyền, nhật ký |
 | `09_admin.sql` | Quản trị: `platform_admins`, `error_logs`, `events`, `app_config`, `login_ips` và RPC liên quan |
+| `10_sales_insights.sql` | Chuyển bàn, gộp bill, tách món sang bill mới; báo cáo món, nhân viên, ca và chi nhánh |
+| `11_loyalty.sql` | Khách hàng theo số điện thoại, lịch sử mua, điểm thưởng và voucher |
 
 Thư mục phụ:
 
