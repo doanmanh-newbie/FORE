@@ -116,7 +116,8 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      repository.slowReload = Completer<void>(); // lần tải lại sau khi tạo đơn bị giữ chờ
+      repository.slowReload =
+          Completer<void>(); // lần tải lại sau khi tạo đơn bị giữ chờ
       await tester.tap(find.text('Tạo đơn'));
       await tester.pump(const Duration(milliseconds: 50));
       // Danh sách rỗng đang tải: nút "Tạo đơn" đã bị thay bằng vòng xoay.
@@ -124,7 +125,8 @@ void main() {
       repository.slowReload!.complete();
       await tester.pumpAndSettle();
 
-      expect(repository.calls.where((c) => c.startsWith('openBill')), hasLength(1));
+      expect(repository.calls.where((c) => c.startsWith('openBill')),
+          hasLength(1));
       expect(opened, isNotNull, reason: 'bill đã tạo thì phải mở ra');
     });
 
@@ -203,6 +205,36 @@ void main() {
       expect(openedBills, ['b100']);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('Đóng ca của người khác hiện cảnh báo, ca của mình thì không',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final mine in [false, true]) {
+      final repository = FakeShiftRepository()
+        ..shift = OpsCurrentShift(
+          id: 'shift-1',
+          openedAt: DateTime(2026, 10, 30, 7),
+          openedByName: 'An',
+          openedByMe: mine,
+        )
+        ..status = const CloseStatus(openBills: 0, missingCounts: 0);
+      final shift = OpsShiftController(repository);
+      addTearDown(shift.dispose);
+      await shift.load();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: CloseShiftView(shift: shift, onViewBills: () {}),
+        ),
+      ));
+      await tester.pump();
+      expect(find.textContaining('Ca này do An mở'),
+          mine ? findsNothing : findsOneWidget);
+    }
   });
 
   testWidgets('Kho thích ứng chữ lớn và gửi đúng loại kiểm kê', (tester) async {
@@ -341,7 +373,8 @@ void main() {
     expect(find.text('Khu vực và bàn'), findsOneWidget);
     expect(find.text('Hồ sơ quán'), findsNothing);
     expect(find.text('Nhật ký quản trị'), findsNothing);
-    expect(find.text('Vai trò của bạn chưa được bật quyền này'), findsOneWidget);
+    expect(
+        find.text('Vai trò của bạn chưa được bật quyền này'), findsOneWidget);
 
     await tester.pumpWidget(view({'inventory.record': true}));
     await tester.pumpAndSettle();

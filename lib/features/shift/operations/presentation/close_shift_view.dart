@@ -50,11 +50,19 @@ class _CloseShiftViewState extends State<CloseShiftView> {
   Future<void> _confirm() async {
     final amount = _value;
     if (amount == null) return;
+    final current = widget.shift.shift;
+    final others = current != null && !current.openedByMe;
+    final warning = others
+        ? 'Ca này do ${current.openedByName} mở, không phải của bạn. '
+            'Chỉ đóng khi đã thống nhất với người mở ca, vì tiền két bạn nhập '
+            'sẽ được dùng để đối soát ca của họ.\n\n'
+        : null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Đóng ca?'),
+        title: Text(others ? 'Đóng ca của người khác?' : 'Đóng ca?'),
         content: Text(
+          '${warning ?? ''}'
           'Bạn đã đếm ${formatVnd(amount)} trong két. Sau khi đóng ca, số liệu của ca này '
           'không sửa được. Chủ quán sẽ xem kết quả đối soát.',
         ),
@@ -103,6 +111,29 @@ class _CloseShiftViewState extends State<CloseShiftView> {
                             color: AppColors.textPrimary,
                             height: 1.4),
                       ),
+                      if (widget.shift.shift case final cur?
+                          when !cur.openedByMe) ...[
+                        const SizedBox(height: 14),
+                        ForeCard(
+                          radius: 16,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ForeIcon(ForeIcons.warning,
+                                  size: 20, color: AppColors.statusWatch),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Ca này do ${cur.openedByName} mở, không phải của bạn. '
+                                  'Hãy báo cho họ trước khi đóng ca.',
+                                  style: AppTextStyles.caption,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       ForeCard(
                         radius: 24,
