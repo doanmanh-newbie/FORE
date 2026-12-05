@@ -670,10 +670,56 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
     }
   }
 
+  Future<void> _approveAll() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final count = await widget.controller.approveAllVip();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã duyệt $count yêu cầu VIP.')),
+      );
+      await _reload();
+    } on AssistantFailure catch (f) {
+      if (!mounted) return;
+      setState(() => _error = f.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.viewInsetsOf(context).bottom;
     final overview = _overview;
+    final pendingCount = overview?.requests
+            .where((r) => r.status == VipRequestStatus.pending)
+            .length ??
+        0;
+    // Theme app cho nút Filled/Outlined rộng vô hạn; bảng này đặt nút trong Row nên cần rộng theo nội dung.
+    final theme = Theme.of(context);
+    const fitWidth =
+        WidgetStatePropertyAll(Size(0, AppSizes.controlHeight));
+    return Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: (theme.filledButtonTheme.style ?? const ButtonStyle())
+              .copyWith(minimumSize: fitWidth),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: (theme.outlinedButtonTheme.style ?? const ButtonStyle())
+              .copyWith(minimumSize: fitWidth),
+        ),
+      ),
+      child: _buildPanel(context, overview, pendingCount),
+    );
+  }
+
+  Widget _buildPanel(
+      BuildContext context, VipAdminOverview? overview, int pendingCount) {
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -785,7 +831,19 @@ class _VipApprovalSheetState extends State<_VipApprovalSheet> {
               else if (overview != null)
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
-                    Text('Yêu cầu mở VIP', style: AppTextStyles.captionStrong),
+                    Row(children: [
+                      Expanded(
+                        child: Text('Yêu cầu mở VIP',
+                            style: AppTextStyles.captionStrong),
+                      ),
+                      if (pendingCount > 0)
+                        FilledButton.icon(
+                          key: const ValueKey('vip-approve-all'),
+                          onPressed: _busy ? null : _approveAll,
+                          icon: const Icon(Icons.done_all_rounded, size: 18),
+                          label: Text('Duyệt tất cả ($pendingCount)'),
+                        ),
+                    ]),
                     const SizedBox(height: 6),
                     if (overview.requests.isEmpty)
                       Padding(

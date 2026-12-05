@@ -13,6 +13,9 @@ abstract interface class AssistantRepository {
     required bool approve,
     String? note,
   });
+
+  /// Duyệt mọi yêu cầu VIP đang chờ; trả số email vừa được mở.
+  Future<int> approveAllVip();
   Future<void> setDailyLimit(int limit);
   Future<List<AssistantConversation>> listConversations();
   Future<void> saveConversation(AssistantConversation conversation);

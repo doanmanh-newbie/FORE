@@ -58,6 +58,18 @@ class FakeAssistantRepository implements AssistantRepository {
       );
 
   @override
+  Future<int> approveAllVip() async {
+    final pending = vipRequests
+        .where((r) => r.status == VipRequestStatus.pending)
+        .map((r) => r.email)
+        .toList();
+    for (final email in pending) {
+      await decideVip(email: email, approve: true);
+    }
+    return pending.length;
+  }
+
+  @override
   Future<void> setDailyLimit(int limit) async {
     dailyLimit = limit;
   }

@@ -89,6 +89,16 @@ class FunctionsAssistantRepository implements AssistantRepository {
       });
 
   @override
+  Future<int> approveAllVip() => _runRpc(() async {
+        final data =
+            await _client.rpc<dynamic>('assistant_vip_approve_all');
+        if (data is Map && data['approved'] is num) {
+          return (data['approved'] as num).toInt();
+        }
+        return 0;
+      });
+
+  @override
   Future<void> setDailyLimit(int limit) => _runRpc(() async {
         await _client.rpc<dynamic>(
           'admin_set_config',

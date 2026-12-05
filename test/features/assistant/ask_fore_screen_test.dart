@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:fore/core/design/app_theme.dart';
 import 'package:fore/features/assistant/data/assistant_history_store.dart';
 import 'package:fore/features/assistant/domain/assistant_models.dart';
 import 'package:fore/features/assistant/domain/assistant_repository.dart';
@@ -43,6 +44,8 @@ void main() {
         ChangeNotifierProvider<OwnerTabRequests>.value(value: tabs),
       ],
       child: MaterialApp(
+        // theme thật: nút Filled/Outlined mặc định rộng vô hạn, phải không vỡ trong Row
+        theme: AppTheme.light(),
         navigatorObservers: [observer],
         home: AskForeScreen(historyStore: historyStore),
       ),
@@ -264,6 +267,31 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ask-fore-refresh-vip')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ask-fore-send')), findsOneWidget);
+  });
+
+  testWidgets('admin bấm Duyệt tất cả để mở VIP cho mọi yêu cầu đang chờ',
+      (tester) async {
+    repo
+      ..access = true
+      ..isAdmin = true
+      ..pendingCount = 2
+      ..vipRequests = [
+        const VipRequestEntry(
+            email: 'sv1@lop.vn', shopName: 'A', requesterName: '', note: ''),
+        const VipRequestEntry(
+            email: 'sv2@lop.vn', shopName: 'B', requesterName: '', note: ''),
+      ];
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const ValueKey('ask-fore-vip-admin')));
+    await tester.pumpAndSettle();
+    expect(find.text('Duyệt tất cả (2)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('vip-approve-all')));
+    await tester.pumpAndSettle();
+    expect(repo.vipEmails.map((v) => v.email),
+        containsAll(['sv1@lop.vn', 'sv2@lop.vn']));
+    expect(find.text('Đã duyệt'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('vip-approve-all')), findsNothing);
   });
 
   testWidgets('admin thấy nút Duyệt VIP và chấp nhận yêu cầu ngay trên app',

@@ -172,6 +172,12 @@ class AssistantController extends ChangeNotifier {
     await refreshAccess();
   }
 
+  Future<int> approveAllVip() async {
+    final count = await _repository.approveAllVip();
+    await refreshAccess();
+    return count;
+  }
+
   Future<void> setDailyLimit(int limit) => _repository.setDailyLimit(limit);
 
   Future<String> sendDailyBrief() => _repository.sendDailyBrief();

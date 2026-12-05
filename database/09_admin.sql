@@ -320,6 +320,30 @@ end $$;
 revoke all on function assistant_vip_decide(text, boolean, text) from public, anon;
 grant execute on function assistant_vip_decide(text, boolean, text) to authenticated;
 
+-- Platform admin duyệt một lần mọi yêu cầu đang chờ (vd. cả lớp xin cùng lúc). Trả số email vừa mở VIP.
+create or replace function assistant_vip_approve_all() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_count integer;
+begin
+  if not is_platform_admin() then raise exception 'FORBIDDEN'; end if;
+  insert into assistant_vip (email, note)
+  select r.email, 'đã duyệt'
+    from assistant_vip_requests r
+   where r.status = 'pending'
+  on conflict (email) do nothing;
+  update assistant_vip_requests
+     set status = 'approved',
+         reviewed_by = auth.uid(),
+         reviewed_at = now(),
+         updated_at = now()
+   where status = 'pending';
+  get diagnostics v_count = row_count;
+  return jsonb_build_object('approved', v_count);
+end $$;
+revoke all on function assistant_vip_approve_all() from public, anon;
+grant execute on function assistant_vip_approve_all() to authenticated;
+
 -- Lấy một lượt hỏi trợ lý Hỏi Fore (chỉ chủ quán có email VIP). Giới hạn/quán/ngày kinh doanh (06:00 giờ VN)
 -- lấy từ app_config 'assistant_daily_limit' (mặc định 50). Platform admin không bị chặn giới hạn để demo liên tục.
 create or replace function assistant_take_quota() returns jsonb

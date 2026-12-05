@@ -132,6 +132,12 @@ begin
     if sqlerrm <> 'FORBIDDEN' then raise; end if;
   end;
   begin
+    perform assistant_vip_approve_all();
+    raise exception 'non-admin can approve all VIP';
+  exception when others then
+    if sqlerrm <> 'FORBIDDEN' then raise; end if;
+  end;
+  begin
     perform assistant_take_quota();
     raise exception 'non-VIP owner took quota';
   exception when others then
@@ -158,6 +164,12 @@ begin
   end if;
   if jsonb_array_length(assistant_vip_list()->'requests') <> 1 then
     raise exception 'assistant_vip_list missing pending request';
+  end if;
+  if (assistant_vip_approve_all()->>'approved')::int <> 1 then
+    raise exception 'assistant_vip_approve_all should approve the 1 pending request';
+  end if;
+  if (assistant_access()->>'allowed')::boolean is not true or (assistant_access()->>'pending_count')::int <> 0 then
+    raise exception 'approve_all should open access and clear pending: %', assistant_access();
   end if;
   if (assistant_vip_decide('ai-owner@test.vn', true)->>'approved')::boolean is not true then
     raise exception 'assistant_vip_decide approve failed';
