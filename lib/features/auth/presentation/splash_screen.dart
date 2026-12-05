@@ -27,8 +27,8 @@ import 'splash/status_pill.dart';
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
-  /// Thời gian Splash phải hiện tối thiểu để xem hết phần mở đầu.
-  static const introDuration = SplashTimeline.introDuration;
+  /// Thời gian Splash phải hiện tối thiểu: hết phần mở đầu và giữ thêm.
+  static const minVisible = SplashTimeline.minVisible;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();

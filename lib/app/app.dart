@@ -104,7 +104,7 @@ class ForeApp extends StatelessWidget {
         ChangeNotifierProvider<SessionController>(
           create: (_) => SessionController(
             authRepository,
-            minVisible: SplashScreen.introDuration,
+            minVisible: SplashScreen.minVisible,
           ),
         ),
         ChangeNotifierProxyProvider<SessionController, RemoteConfigController>(

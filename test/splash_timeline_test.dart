@@ -2,9 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fore/features/auth/presentation/splash/splash_timeline.dart';
 
 void main() {
-  test('thời lượng mở đầu 3,5 giây, vòng lặp 2,4 giây', () {
-    expect(SplashTimeline.introDuration, const Duration(milliseconds: 3500));
+  test('mở đầu 5 giây, giữ thêm 1,5 giây, vòng lặp 2,4 giây', () {
+    expect(SplashTimeline.introDuration, const Duration(milliseconds: 5000));
     expect(SplashTimeline.loopDuration, const Duration(milliseconds: 2400));
+    expect(
+      SplashTimeline.minVisible,
+      SplashTimeline.introDuration + SplashTimeline.holdDuration,
+    );
   });
 
   test('sweep: đi sang phải rồi quay về, đầu và cuối vòng cùng ở mép trái', () {

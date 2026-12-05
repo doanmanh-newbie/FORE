@@ -6,11 +6,11 @@ import 'package:flutter/animation.dart';
 ///
 /// Số liệu lấy từ file thiết kế "Fore — Logo → Loading" (60 fps, giây):
 ///
-/// Phần mở đầu chạy một lần ([intro], 1,8 giây)
-///   0,0 đến 0,4   dấu hiệu logo hiện từ 20% lên 100%
-///   0,2 đến 0,6   chữ "Fore" hiện dần
-///   0,9 đến 1,45  khối logo trượt từ giữa màn lên đầu màn
-///   1,25 đến 1,8  mọi thứ còn lại hiện dần (nền, thẻ quầy, thanh tiến trình, chân trang)
+/// Phần mở đầu chạy một lần ([intro], 5 giây), sau đó giữ thêm [holdDuration]
+///   0,0 đến 1,2   dấu hiệu logo hiện từ 20% lên 100%
+///   0,8 đến 2,0   chữ "Fore" hiện dần
+///   2,4 đến 3,6   khối logo trượt từ giữa màn lên đầu màn
+///   3,4 đến 5,0   mọi thứ còn lại hiện dần (nền, thẻ quầy, thanh tiến trình, chân trang)
 ///
 /// Phần lặp ([loop], 2,4 giây, chạy mãi trong lúc chờ)
 ///   thanh tiến trình chạy qua lại, chữ "ĐANG KẾT NỐI" nhấp nháy nhẹ,
@@ -21,32 +21,39 @@ class SplashTimeline {
   SplashTimeline({required TickerProvider vsync})
       : intro = AnimationController(vsync: vsync, duration: introDuration),
         loop = AnimationController(vsync: vsync, duration: loopDuration) {
-    // 1. LOGO HIỆN RA TỪ TỪ (từ giây 0.0 đến 1.0)
+    // 1. LOGO HIỆN RA TỪ TỪ (từ giây 0.0 đến 1.2)
     markOpacity = Tween<double>(begin: 0.2, end: 1).animate(
-      CurvedAnimation(parent: intro, curve: _span(0, 1, Curves.easeOut)),
+      CurvedAnimation(parent: intro, curve: _span(0, 1.2, Curves.easeOut)),
     );
-    // 2. CHỮ "FORE" HIỆN RA TỪ TỪ (từ giây 0.5 đến 1.5)
+    // 2. CHỮ "FORE" HIỆN RA TỪ TỪ (từ giây 0.8 đến 2.0)
     wordmarkOpacity = CurvedAnimation(
       parent: intro,
-      curve: _span(0.8, 1.5, Curves.easeOut),
+      curve: _span(0.8, 2.0, Curves.easeOut),
     );
-    // 3. LOGO BAY LÊN ĐẦU MÀN HÌNH (từ giây 1.8 đến 2.8)
+    // 3. LOGO BAY LÊN ĐẦU MÀN HÌNH (từ giây 2.4 đến 3.6)
     lift = CurvedAnimation(
       parent: intro,
-      curve: _span(1.8, 2.8, Curves.easeInOutCubic),
+      curve: _span(2.4, 3.6, Curves.easeInOutCubic),
     );
-    // 4. CÁC THÀNH PHẦN KHÁC HIỆN RA (từ giây 2.5 đến 3.5)
+    // 4. CÁC THÀNH PHẦN KHÁC HIỆN RA (từ giây 3.4 đến 5.0)
     content = CurvedAnimation(
       parent: intro,
-      curve: _span(2.8, 4, Curves.easeOut),
+      curve: _span(3.4, 5.0, Curves.easeOut),
     );
   }
 
-  /// Thời lượng phần mở đầu. Splash phải hiện ít nhất bấy lâu để xem hết.
-  static const introDuration = Duration(milliseconds: 3500);
+  /// Thời lượng phần mở đầu.
+  static const introDuration = Duration(milliseconds: 5000);
   static const loopDuration = Duration(milliseconds: 2400);
 
-  static const _introSeconds = 4;
+  /// Giữ màn hình hoàn chỉnh thêm một lúc sau phần mở đầu rồi mới chuyển màn.
+  static const holdDuration = Duration(milliseconds: 1500);
+
+  /// Splash phải hiện ít nhất bấy lâu: xem hết phần mở đầu và kịp đọc màn hình.
+  static const minVisible = Duration(milliseconds: 6500);
+
+  /// Phải khớp [introDuration] để số giây trong `_span` là giây thật.
+  static const _introSeconds = 5.0;
 
   final AnimationController intro;
   final AnimationController loop;
